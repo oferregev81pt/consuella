@@ -63,6 +63,24 @@
   .copy:active { transform: none; }
   .copy.done { color: var(--pm-ok-ink); }
 
+  .chat { display: grid; gap: 14px; }
+  .ex { display: grid; gap: 6px; font-size: 14px; }
+  .you, .bot { max-width: 85%; padding: 8px 12px; border-radius: var(--pm-r-md); }
+  .you { justify-self: end; background: var(--pm-blue-soft); color: var(--pm-ink); border-bottom-right-radius: 4px; }
+  .bot { justify-self: start; background: var(--pm-surface-2); border: 1px solid var(--pm-line); border-bottom-left-radius: 4px; }
+  .brief { white-space: pre-line; }
+
+  .table-scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td { text-align: left; vertical-align: top; padding: 10px 8px; border-bottom: 1px solid var(--pm-line); }
+  tr:last-child td { border-bottom: 0; }
+  th { font: 500 10.5px/1.2 var(--mono); letter-spacing: .5px; text-transform: uppercase; color: var(--pm-mute); padding-top: 0; }
+  td:first-child { color: var(--pm-ink); font-weight: 500; white-space: nowrap; }
+  td:last-child { color: var(--pm-mute); }
+
+  ul.plain { margin: 8px 0 0; padding-left: 18px; font-size: 14px; }
+  ul.plain li { margin: 6px 0; }
+
   footer { margin-top: 48px; font-size: 12.5px; color: var(--pm-mute); }
 
   @media (max-width: 560px) {
@@ -70,6 +88,12 @@
     h1 { font-size: 34px; letter-spacing: -1px; }
     .card { padding: 18px; }
     .step { gap: 12px; }
+    table, tbody, tr, td { display: block; }
+    tr:first-child { display: none; }
+    tr { padding: 10px 0; border-bottom: 1px solid var(--pm-line); }
+    tr:last-child { border-bottom: 0; }
+    td { border: 0; padding: 2px 0; }
+    td:last-child::before { content: 'e.g. '; }
   }
 </style>
 </head>
@@ -81,6 +105,51 @@
   <p class="lead">A household assistant you message on WhatsApp. Claude does the setup; you answer a few questions and scan one QR code.</p>
 
   <div class="alert"><strong>Use a spare WhatsApp number.</strong> This uses an unofficial WhatsApp connection, which breaks WhatsApp's terms. The number can be banned, so never link your main one.</div>
+
+  <p class="pm-mono">What it does</p>
+  <div class="card">
+    <p>You write to it like you'd write to a person: text, a photo or a voice note. It files things away, looks things up and reminds you.</p>
+    <div class="chat" style="margin-top:16px">
+      <div class="ex"><div class="you">Remind me to renew the car insurance next Friday</div><div class="bot">✅ Added: renew the car insurance, due Fri 12 Dec.</div></div>
+      <div class="ex"><div class="you">We cleaned the AC filters today</div><div class="bot">✅ Done. Next clean is due 1 Mar.</div></div>
+      <div class="ex"><div class="you">[photo of a receipt for a new fridge]</div><div class="bot">✅ Saved: Bosch fridge, £649 from Currys, warranty until 1 Dec 2028.</div></div>
+      <div class="ex"><div class="you">Add milk, eggs and bread</div><div class="bot">✅ On the shopping list: milk, eggs, bread.</div></div>
+      <div class="ex"><div class="you">Plan dinners for this week</div><div class="bot">Mon pasta bake, Tue chicken stir-fry, Wed lentil soup… Add the ingredients to the shopping list?</div></div>
+      <div class="ex"><div class="you">What's the plumber's number?</div><div class="bot">Dave Morris: 07700 900123. You rated him ⭐⭐⭐⭐⭐.</div></div>
+    </div>
+    <p class="small" style="margin-top:16px">It also answers "What's on Thursday?" from your calendar, "Did the school reply?" from Gmail, and "Do I need an umbrella tomorrow?" from the forecast. Voice notes are turned into text on your own computer.</p>
+  </div>
+
+  <div class="card">
+    <h2>A morning brief for everyone</h2>
+    <p>Each morning, each person gets one short message with what's theirs today. Nothing due means no message.</p>
+    <div class="chat" style="margin-top:12px">
+      <div class="bot brief">🌦️ 12° today, 70% chance of rain.
+<b>Due:</b> pay the council tax (today), book Sam's dentist (overdue 2 days).
+<b>Routines:</b> change the water filter in 3 days.
+<b>Coming up:</b> the car's MOT expires in 2 weeks.
+Have a good day.</div>
+    </div>
+  </div>
+
+  <p class="pm-mono">Where it keeps things</p>
+  <div class="card">
+    <h2>Notion is its memory</h2>
+    <p>Notion is a free app for notes and simple tables, a bit like a shared spreadsheet you can open on your phone or computer. The assistant keeps everything in seven tables on one Notion page called "Home Brain". You can open it any time to see or edit what it saved.</p>
+    <p class="small">Notion's free plan is enough. Claude creates the page and tables for you during setup.</p>
+    <div class="table-scroll" style="margin-top:16px">
+      <table>
+        <tr><th>Table</th><th>What goes in it</th><th>Example</th></tr>
+        <tr><td>Tasks</td><td>One-off to-dos, with a due date and who it's for</td><td>Book the boiler service, due Friday, Alex</td></tr>
+        <tr><td>Routines</td><td>Things that repeat, and when they were last done</td><td>Clean the AC filters, every 3 months</td></tr>
+        <tr><td>Assets &amp; warranties</td><td>Things you bought, with receipt and warranty end</td><td>Dishwasher, warranty until June 2027</td></tr>
+        <tr><td>Renewals</td><td>Things that expire</td><td>Passport, car insurance, gym membership</td></tr>
+        <tr><td>Contacts</td><td>Useful people and services</td><td>Plumber, family doctor, school office</td></tr>
+        <tr><td>Shopping list</td><td>What to buy, ticked off when bought</td><td>Milk, 2 litres, groceries</td></tr>
+        <tr><td>Meal plan</td><td>Planned meals and their ingredients</td><td>Thursday dinner: lentil soup</td></tr>
+      </table>
+    </div>
+  </div>
 
   <p class="pm-mono">You need</p>
   <div class="card">
@@ -117,7 +186,20 @@
     </div></div>
   </section>
 
-  <p class="small" style="margin-top:24px">Something wrong later? Open the consuella folder in Claude's Code tab and describe it. Prefer doing it by hand? See the <a href="https://github.com/oferregev81pt/consuella#installing-by-hand" target="_blank" rel="noopener">README</a>.</p>
+  <p class="pm-mono">Make it yours</p>
+  <div class="card">
+    <h2>Ask Claude to add what you need</h2>
+    <p>The assistant is plain files on your computer, so Claude can change it. In the Claude desktop app, open a Code session in the <b>consuella</b> folder and say what you want. For example:</p>
+    <ul class="plain">
+      <li>"Add a table for the kids' school events and include them in the morning brief."</li>
+      <li>"Track the car's mileage and remind me when the next service is due."</li>
+      <li>"Send the brief at 6:30 on weekdays and 8:30 at weekends."</li>
+      <li>"Make it reply more formally, and always in Hebrew."</li>
+    </ul>
+    <p class="small">Claude changes the files and restarts the assistant. Something not working? Describe the problem in the same place.</p>
+  </div>
+
+  <p class="small" style="margin-top:24px">Prefer setting it up by hand? See the <a href="https://github.com/oferregev81pt/consuella#installing-by-hand" target="_blank" rel="noopener">README</a>.</p>
 
   <footer>Open source, MIT licence. Not affiliated with WhatsApp, Meta, Notion or Anthropic.</footer>
 </main>

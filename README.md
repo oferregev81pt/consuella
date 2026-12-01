@@ -20,7 +20,21 @@ What it can do:
 
 > **⚠️ WhatsApp's terms.** This uses [Baileys](https://github.com/WhiskeySockets/Baileys), an unofficial WhatsApp Web library. Automating a personal account is against WhatsApp's terms, and the number can be banned. **Use a spare number**, never your main one. You take that risk, not this project.
 
-> **Notion is required.** The assistant expects seven Notion databases (tasks, routines, warranties, renewals, contacts, shopping list, meal plan). [docs/notion-setup.md](docs/notion-setup.md) has a prompt that makes Claude build them for you in about two minutes.
+> **Notion is required.** Notion is a free app for notes and simple tables, and it's the assistant's memory. Notion's free plan is enough. Claude builds the tables during setup; [docs/notion-setup.md](docs/notion-setup.md) has the details.
+
+### What it keeps in Notion
+
+Seven tables on one Notion page called "Home Brain". You can open them any time to see or change what it saved.
+
+| Table | What goes in it | Example |
+|---|---|---|
+| Tasks | One-off to-dos, with a due date and who it's for | Book the boiler service, due Friday, Alex |
+| Routines | Things that repeat, and when they were last done | Clean the AC filters, every 3 months |
+| Assets & warranties | Things you bought, with receipt and warranty end | Dishwasher, warranty until June 2027 |
+| Renewals | Things that expire | Passport, car insurance, gym membership |
+| Contacts | Useful people and services | Plumber, family doctor, school office |
+| Shopping list | What to buy, ticked off when bought | Milk, 2 litres, groceries |
+| Meal plan | Planned meals and their ingredients | Thursday dinner: lentil soup |
 
 It also runs on **your Claude subscription**: every message is a Claude Code run and counts toward your plan's usage.
 
@@ -75,6 +89,7 @@ Both files are in `.gitignore`, so your phone numbers and IDs never get committe
 | `/new` (in WhatsApp) | Start a fresh conversation |
 | `node sweep.mjs --dry-run` | Print today's morning briefs without sending |
 | `node sweep.mjs --force` | Send the morning brief now |
+| `node install.mjs --restart` | Restart the assistant after changing a file |
 | `node install.mjs --relink` | Link the spare phone again (after WhatsApp logs it out) |
 | `node install.mjs --uninstall` | Stop and remove the background service |
 | `state/bridge.log` | The log |
@@ -108,6 +123,13 @@ If your connectors have different names (`claude mcp list` inside `assistant/` s
 
 ## Customising
 
+**The easy way: ask Claude.** Open a Code session in the `consuella` folder in the Claude desktop app and describe what you want. Claude changes the files and restarts the assistant. For example:
+- "Add a table for the kids' school events and include them in the morning brief."
+- "Track the car's mileage and remind me when the next service is due."
+- "Send the brief at 6:30 on weekdays and 8:30 at weekends."
+- "Make it reply more formally, and always in Hebrew."
+
+By hand:
 - **Language:** `"language": "he"` switches the brief layout and built-in replies to Hebrew. To add a language, copy the `en` block in `lib/i18n.mjs`. Claude replies in whatever language each message is in.
 - **Who gets what in the brief:** each person's `brief` in `config.json` is a plain sentence, e.g. *"Only items assigned to Sam, plus family calendar events."* Set it to `false` for no brief.
 - **What the brief checks:** `buildPrompt` in `sweep.mjs`.

@@ -1,5 +1,6 @@
 // Setup for macOS and Windows. Run from this folder:
 //   node install.mjs              first-time setup (run it again after editing config.json)
+//   node install.mjs --restart    restart the background assistant (after changing any file)
 //   node install.mjs --relink     link the spare WhatsApp number again (after a logout)
 //   node install.mjs --service    (re)install the background service only
 //   node install.mjs --uninstall  stop and remove the background service
@@ -141,6 +142,13 @@ const isLinked = () => {
 if (args.has('--uninstall')) {
   await stopService({ remove: true });
   console.log('✅ Background service removed. Your config, WhatsApp link and files are still in this folder.');
+  process.exit(0);
+}
+
+if (args.has('--restart')) {
+  await stopService({ remove: false });
+  startService();
+  console.log(`✅ Restarted. Check it at http://127.0.0.1:${cfgForName.httpPort || 8787}/health or in state/bridge.log`);
   process.exit(0);
 }
 
