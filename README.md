@@ -32,8 +32,10 @@ It also runs on **your Claude subscription**: every message is a Claude Code run
 
 ## Install
 
+**Step-by-step guide:** [docs/setup.html](docs/setup.html) lists every prerequisite and walks through setup with copyable commands. Download it and open it in a browser; GitHub shows HTML files as source code.
+
 ```bash
-git clone https://github.com/<you>/consuella.git
+git clone https://github.com/oferregev81pt/consuella.git
 cd consuella
 node install.mjs
 ```
@@ -50,6 +52,55 @@ Then run `node install.mjs` again. It installs packages, opens Claude Code once 
 Save the spare number in your contacts. Then message it: *What's on this week?*
 
 Both files are in `.gitignore`, so your phone numbers and IDs never get committed.
+
+## Set it up with Claude Code
+
+Claude Code can do most of the setup for you. It interviews you, builds the Notion databases and fills in both settings files. You still need the prerequisites above, and you do the last step (trusting the folder and scanning the QR code) yourself.
+
+Open a terminal in the `consuella` folder, run `claude`, and paste this:
+
+```text
+Help me set up Consuella, the WhatsApp household assistant in this folder. Read README.md,
+docs/notion-setup.md, config.example.json and assistant/CLAUDE.example.md first. Then work
+through these steps one at a time, and tell me what you're doing as you go.
+
+1. Check prerequisites. Run `node -v` (needs v20 or newer) and `claude mcp list`. Notion must
+   be connected; Google Calendar and Gmail are optional. If something is missing, tell me
+   exactly how to fix it and stop until I confirm it's done.
+
+2. Ask me, in one short message, for:
+   - the assistant's name (default Consuella) and the household's name
+   - each person: name, WhatsApp number with country code, Notion email, whether they get a
+     morning brief and what it should include, and who is the owner (gets system alerts)
+   - time zone, town (for weather), morning brief time, and language for the brief (en or he)
+   - whether to use Google Calendar and Gmail
+   - topics the assistant should refuse, and food notes for meal planning
+   Wait for my answers. Don't guess personal details.
+
+3. Notion. Ask whether I already have the seven "Home Brain" databases. If not, create them
+   with the Notion connector exactly as docs/notion-setup.md describes, using our names in the
+   select options. Then get each database's data source ID (collection://...).
+
+4. Calendars. If I use Google Calendar, list my calendars with the connector and ask which are
+   shared and which belong to each person.
+
+5. Run `node install.mjs` once. On the first run it only creates config.json and
+   assistant/CLAUDE.md, then stops.
+
+6. Fill in config.json: phone numbers as digits only (no +, no spaces), roles, briefs,
+   calendars, time zone, brief time, language, and the town's lat/lon/place for weather.
+   Keep it valid JSON.
+
+7. Fill in assistant/CLAUDE.md: replace every {{PLACEHOLDER}} with my details and the Notion
+   IDs. If I don't use calendar or email, delete those bullets. Then search both files for
+   "{{" and "1555000" and confirm none are left.
+
+8. Show me a short summary of what you set up. Then tell me to exit Claude Code and run
+   `node install.mjs` again in my own terminal. It opens Claude Code once to trust the
+   assistant/ folder (I accept, then /exit) and shows a QR code to scan from the spare phone.
+
+Don't run `node install.mjs` a second time yourself, and don't edit any other files.
+```
 
 ## Everyday commands
 

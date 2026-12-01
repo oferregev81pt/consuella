@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Consuella Setup Guide</title>
+<style>
+  :root {
+    --bg: #fbfaf8; --surface: #ffffff; --text: #1d1c1a; --muted: #6b6862; --line: #e6e3de;
+    --accent: #2f6f5e; --accent-soft: #e5f0ec; --warn: #8a5a00; --warn-soft: #fdf3dc;
+    --code-bg: #f3f1ed; --radius: 10px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #161614; --surface: #1f1f1c; --text: #ecebe7; --muted: #a29f98; --line: #33322e;
+      --accent: #7cc4ae; --accent-soft: #1f3330; --warn: #f0c060; --warn-soft: #3a2f15; --code-bg: #2a2a26;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #161614; --surface: #1f1f1c; --text: #ecebe7; --muted: #a29f98; --line: #33322e;
+    --accent: #7cc4ae; --accent-soft: #1f3330; --warn: #f0c060; --warn-soft: #3a2f15; --code-bg: #2a2a26;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  .wrap { max-width: 820px; margin: 0 auto; padding: 40px 16px 80px; }
+  header h1 { font-size: 2rem; margin: 0 0 6px; letter-spacing: -0.01em; }
+  header p { color: var(--muted); margin: 0; }
+  nav.toc { margin: 28px 0 8px; display: flex; flex-wrap: wrap; gap: 8px; }
+  nav.toc a {
+    font-size: 0.9rem; text-decoration: none; color: var(--accent); background: var(--accent-soft);
+    padding: 4px 12px; border-radius: 999px;
+  }
+  h2 { font-size: 1.35rem; margin: 48px 0 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+  h3 { font-size: 1.05rem; margin: 28px 0 8px; }
+  a { color: var(--accent); }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 20px; margin: 14px 0; }
+  .note { background: var(--warn-soft); border-left: 4px solid var(--warn); border-radius: 6px; padding: 12px 16px; margin: 16px 0; }
+  .note strong { color: var(--warn); }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.88em; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+  .cmd { position: relative; margin: 10px 0; }
+  .cmd pre {
+    margin: 0; background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px;
+    padding: 12px 84px 12px 14px; overflow-x: auto; font: 0.88rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre;
+  }
+  .cmd .label { font-size: 0.78rem; color: var(--muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .copy {
+    position: absolute; right: 8px; bottom: 8px; font-size: 0.8rem; cursor: pointer;
+    border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 6px; padding: 3px 10px;
+  }
+  .copy:hover { border-color: var(--accent); }
+  ul.check { list-style: none; padding: 0; margin: 0; }
+  ul.check li { display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  ul.check li:last-child { border-bottom: 0; }
+  ul.check input { margin-top: 5px; width: 18px; height: 18px; accent-color: var(--accent); flex: none; }
+  ul.check .what { font-weight: 600; }
+  ul.check .how { color: var(--muted); font-size: 0.95rem; }
+  ol.steps { counter-reset: s; list-style: none; padding: 0; }
+  ol.steps > li { counter-increment: s; position: relative; padding-left: 44px; margin: 0 0 26px; }
+  ol.steps > li::before {
+    content: counter(s); position: absolute; left: 0; top: 0; width: 30px; height: 30px; border-radius: 50%;
+    background: var(--accent); color: var(--bg); font-weight: 700; display: grid; place-items: center; font-size: 0.9rem;
+  }
+  ol.steps > li > strong:first-child { display: block; font-size: 1.05rem; margin-bottom: 4px; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.93rem; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.04em; }
+  .table-scroll { overflow-x: auto; }
+  .os { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+  @media (max-width: 640px) { .os { grid-template-columns: 1fr; } }
+  footer { margin-top: 60px; color: var(--muted); font-size: 0.9rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>Set up Consuella</h1>
+  <p>A household assistant you talk to on WhatsApp. This guide takes you from nothing to a working assistant in about 45 minutes.</p>
+</header>
+
+<nav class="toc">
+  <a href="#before">Before you start</a>
+  <a href="#prereqs">What you need</a>
+  <a href="#install">Install</a>
+  <a href="#claude">Let Claude do it</a>
+  <a href="#daily">Everyday use</a>
+  <a href="#trouble">Troubleshooting</a>
+</nav>
+
+<h2 id="before">Before you start</h2>
+
+<div class="note"><strong>Use a spare WhatsApp number.</strong> Consuella connects through an unofficial WhatsApp Web library. Automating a personal account is against WhatsApp's terms and the number can be banned. Never link your main number.</div>
+
+<p>How it works: a spare WhatsApp number is linked to your computer, like WhatsApp Web. When someone in your household messages it, a small background program on your computer passes the message to Claude Code, which reads and updates your Notion (and, if you want, your Google Calendar and Gmail), then replies on WhatsApp. Every morning it sends each person a short brief of what's due.</p>
+
+<p>Every message uses your Claude subscription, the same as typing into Claude Code.</p>
+
+<h2 id="prereqs">What you need</h2>
+
+<p>Tick these off as you go. Your ticks are saved in this browser only.</p>
+
+<div class="card">
+<ul class="check" id="prereq-list">
+  <li><input type="checkbox" id="p-computer"><label for="p-computer">
+    <div class="what">A Mac or Windows PC that stays on</div>
+    <div class="how">macOS, or Windows 10/11. It must be on and online for the assistant to answer. A Mac mini, a mini PC or an old laptop that stays plugged in is ideal. Linux isn't supported by the installer yet.</div>
+  </label></li>
+  <li><input type="checkbox" id="p-node"><label for="p-node">
+    <div class="what">Node.js 20 or newer</div>
+    <div class="how">Download the LTS version from <a href="https://nodejs.org" target="_blank" rel="noopener">nodejs.org</a> and install it. Check it in a terminal with <code>node -v</code>; it should print v20 or higher.</div>
+  </label></li>
+  <li><input type="checkbox" id="p-claude-sub"><label for="p-claude-sub">
+    <div class="what">A Claude subscription (Pro or Max)</div>
+    <div class="how">Sign up at <a href="https://claude.ai" target="_blank" rel="noopener">claude.ai</a>. The assistant runs on this subscription.</div>
+  </label></li>
+  <li><input type="checkbox" id="p-claude-code"><label for="p-claude-code">
+    <div class="what">Claude Code, installed and signed in</div>
+    <div class="how">Install it (commands below), then run <code>claude</code> once in a terminal and sign in with your claude.ai account. Type <code>/exit</code> to leave.</div>
+  </label></li>
+  <li><input type="checkbox" id="p-notion"><label for="p-notion">
+    <div class="what">A Notion account</div>
+    <div class="how">Free is fine. Notion is the assistant's memory: tasks, routines, warranties, renewals, contacts, shopping list and meal plan.</div>
+  </label></li>
+  <li><input type="checkbox" id="p-connectors"><label for="p-connectors">
+    <div class="what">Connectors turned on in claude.ai</div>
+    <div class="how">In claude.ai, open Settings → Connectors and connect <strong>Notion</strong> (required). Connect <strong>Google Calendar</strong> and <strong>Gmail</strong> too if you want the assistant to use them. Claude Code picks up the same connectors.</div>
+  </label></li>
+  <li><input type="checkbox" id="p-phone"><label for="p-phone">
+    <div class="what">A spare WhatsApp number on a phone you can hold</div>
+    <div class="how">An old phone with a cheap SIM or eSIM, or WhatsApp Business on a second SIM. You scan a QR code with it once. After that it can sit in a drawer, but it must come online about every two weeks or the link expires.</div>
+  </label></li>
+  <li><input type="checkbox" id="p-numbers"><label for="p-numbers">
+    <div class="what">Everyone's phone number, in international format</div>
+    <div class="how">Digits only, with the country code and no <code>+</code> or spaces. A UK mobile 07700 900123 becomes <code>447700900123</code>. Only these numbers get answers.</div>
+  </label></li>
+  <li><input type="checkbox" id="p-git"><label for="p-git">
+    <div class="what">Git (optional)</div>
+    <div class="how">Only needed to clone the code. You can download it as a ZIP instead.</div>
+  </label></li>
+</ul>
+</div>
+
+<h3>Installing Claude Code</h3>
+<div class="os">
+  <div class="cmd"><div class="label">Mac (Terminal)</div><pre>curl -fsSL https://claude.ai/install.sh | bash</pre><button class="copy">Copy</button></div>
+  <div class="cmd"><div class="label">Windows (PowerShell)</div><pre>irm https://claude.ai/install.ps1 | iex</pre><button class="copy">Copy</button></div>
+</div>
+<p>Then close and reopen the terminal and run:</p>
+<div class="cmd"><pre>claude</pre><button class="copy">Copy</button></div>
+
+<h2 id="install">Install, step by step</h2>
+
+<p>Open a terminal: <strong>Terminal</strong> on a Mac, <strong>PowerShell</strong> on Windows. Run each command, wait for it to finish, then go on.</p>
+
+<ol class="steps">
+  <li><strong>Get the code</strong>
+    Put it somewhere permanent, such as your home folder. Don't use Downloads or a synced folder such as iCloud Drive or OneDrive.
+    <div class="cmd"><pre>git clone https://github.com/oferregev81pt/consuella.git
+cd consuella</pre><button class="copy">Copy</button></div>
+    No Git? On the GitHub page, click <em>Code → Download ZIP</em>, unzip it into your home folder, and <code>cd</code> into it.
+  </li>
+
+  <li><strong>Build your Home Brain in Notion</strong>
+    The assistant needs seven Notion databases. The easiest way: start a new chat on claude.ai and paste the prompt from <a href="notion-setup.md">docs/notion-setup.md</a> (Option A), with your own names in it. Claude builds them and replies with seven IDs that look like <code>collection://1a2b3c…</code>. Keep that reply open; you need the IDs in step 4.
+  </li>
+
+  <li><strong>Run the installer once to create your settings files</strong>
+    <div class="cmd"><pre>node install.mjs</pre><button class="copy">Copy</button></div>
+    It creates <code>config.json</code> and <code>assistant/CLAUDE.md</code>, then stops so you can fill them in. Both stay on your computer and are never uploaded.
+  </li>
+
+  <li><strong>Fill in <code>config.json</code></strong>
+    Open it in any text editor (TextEdit, Notepad, VS Code). Replace the example values:
+    <div class="table-scroll"><table>
+      <tr><th>Setting</th><th>What to put</th></tr>
+      <tr><td><code>people</code></td><td>One entry per person, keyed by their phone number (digits only). Give each a <code>name</code>. Set <code>"role": "owner"</code> for at least one person; owners get system alerts.</td></tr>
+      <tr><td><code>brief</code></td><td>What that person's morning brief includes: <code>true</code> for everything, a plain sentence to filter it (<em>"Only Sam's items and family events"</em>), or <code>false</code> for no brief.</td></tr>
+      <tr><td><code>calendars</code></td><td>That person's own Google Calendar IDs, usually their Gmail address. Use <code>[]</code> if you don't use Google Calendar.</td></tr>
+      <tr><td><code>sharedCalendars</code></td><td>Calendars everyone shares. Google Calendar → Settings → the calendar → <em>Integrate calendar</em> shows the ID. Use <code>[]</code> for none.</td></tr>
+      <tr><td><code>assistantName</code></td><td>What to call it. Default <code>Consuella</code>.</td></tr>
+      <tr><td><code>language</code></td><td><code>en</code> or <code>he</code>. Sets the morning brief layout. Replies always follow the language of each message.</td></tr>
+      <tr><td><code>timezone</code></td><td>Your time zone, e.g. <code>Europe/London</code>, <code>America/New_York</code>, <code>Asia/Jerusalem</code>.</td></tr>
+      <tr><td><code>briefTime</code></td><td>When the morning brief goes out, e.g. <code>07:40</code>.</td></tr>
+      <tr><td><code>weather</code></td><td>Your town's <code>lat</code>, <code>lon</code> and <code>place</code> name. Search "&lt;town&gt; coordinates" to find them. Set to <code>null</code> to turn weather off.</td></tr>
+    </table></div>
+    Leave the other settings as they are unless you know you need to change them. Keep the quotes and commas; a missing comma stops the file loading.
+  </li>
+
+  <li><strong>Fill in <code>assistant/CLAUDE.md</code></strong>
+    This is the assistant's instruction sheet, in plain English. Replace every placeholder in double curly braces, such as <code>{{PERSON_1}}</code>:
+    <ul>
+      <li>Names of the people and the household.</li>
+      <li>The seven Notion IDs from step 2.</li>
+      <li>Each person's Notion email address.</li>
+      <li>Calendar IDs, or delete the Calendar and Email bullets if you don't use them.</li>
+      <li>Topics the assistant should refuse (e.g. work) and food notes for meal planning.</li>
+    </ul>
+    Edit the rest freely to change how it behaves.
+  </li>
+
+  <li><strong>Run the installer again</strong>
+    <div class="cmd"><pre>node install.mjs</pre><button class="copy">Copy</button></div>
+    It checks your files, installs what it needs, and then asks you to do two things:
+    <ul>
+      <li><strong>Trust the assistant folder.</strong> Claude Code opens. Choose <em>Yes, I trust this folder</em>, then type <code>/exit</code>. Without this, Claude Code blocks every Notion and calendar call.</li>
+      <li><strong>Link the spare phone.</strong> A QR code appears. On the <strong>spare</strong> phone, open WhatsApp → Settings → Linked devices → Link a device, and scan it.</li>
+    </ul>
+    It then starts the assistant in the background. It starts again on its own after a restart.
+  </li>
+
+  <li><strong>Say hello</strong>
+    Save the spare number in your phone's contacts, then send it a WhatsApp message such as <em>"What's on this week?"</em> or <em>"Add milk to the shopping list"</em>. The first reply can take up to a minute.
+  </li>
+
+  <li><strong>Keep the computer awake</strong>
+    Keep it plugged in. On a Mac, the assistant stops it sleeping while on power. On a Windows laptop, set <em>Control Panel → Power Options → Choose what closing the lid does</em> to <em>Do nothing</em>.
+  </li>
+</ol>
+
+<h2 id="claude">Or let Claude Code do most of it</h2>
+
+<p>After you've installed the prerequisites and downloaded the code (step 1), Claude Code can do steps 2 to 5 for you: it asks you for your household's details, creates the Notion databases, and fills in both settings files.</p>
+
+<div class="cmd"><div class="label">In the consuella folder</div><pre>claude</pre><button class="copy">Copy</button></div>
+
+<p>Then paste the setup prompt from the <a href="https://github.com/oferregev81pt/consuella#set-it-up-with-claude-code" target="_blank" rel="noopener">README</a>, under <em>Set it up with Claude Code</em>. When Claude is done, type <code>/exit</code> and do steps 6 and 7 yourself, because they need you to scan a QR code and accept a prompt.</p>
+
+<h2 id="daily">Everyday use</h2>
+<div class="card table-scroll"><table>
+  <tr><th>To do this</th><th>Do this</th></tr>
+  <tr><td>Start a fresh conversation</td><td>Send <code>/new</code> on WhatsApp</td></tr>
+  <tr><td>See today's morning brief without sending it</td><td><code>node sweep.mjs --dry-run</code></td></tr>
+  <tr><td>Send the morning brief now</td><td><code>node sweep.mjs --force</code></td></tr>
+  <tr><td>Link the spare phone again</td><td><code>node install.mjs --relink</code></td></tr>
+  <tr><td>Stop and remove the background service</td><td><code>node install.mjs --uninstall</code></td></tr>
+  <tr><td>Read the log</td><td><code>state/bridge.log</code> in the consuella folder</td></tr>
+  <tr><td>Check it's running</td><td>Open <a href="http://127.0.0.1:8787/health">127.0.0.1:8787/health</a> on that computer</td></tr>
+</table></div>
+<p>Run the <code>node</code> commands from inside the consuella folder.</p>
+
+<h2 id="trouble">Troubleshooting</h2>
+<div class="card table-scroll"><table>
+  <tr><th>Problem</th><th>Fix</th></tr>
+  <tr><td>No reply at all</td><td>Look at <code>state/bridge.log</code>. If it says "Logged out" or "Not linked", run <code>node install.mjs --relink</code>. Check your number in <code>config.json</code> is digits only, with the country code.</td></tr>
+  <tr><td>Replies say permission was denied</td><td>In a terminal, <code>cd</code> into <code>consuella/assistant</code>, run <code>claude</code>, accept the trust prompt, then <code>/exit</code>.</td></tr>
+  <tr><td>Replies say "something went wrong"</td><td>Run <code>claude</code> in <code>consuella/assistant</code> to check you're still signed in. Run <code>claude mcp list</code> there to check Notion is connected.</td></tr>
+  <tr><td>"Claude Code not found"</td><td>Install Claude Code, close and reopen the terminal, and run <code>claude</code> once to sign in.</td></tr>
+  <tr><td>Installer says example numbers or placeholders are left</td><td>Something in <code>config.json</code> or <code>assistant/CLAUDE.md</code> still has the example value. Search for <code>1555</code> or <code>{{</code>.</td></tr>
+  <tr><td>No morning brief</td><td>Run <code>node sweep.mjs --dry-run</code>. If it prints <code>NOTHING</code>, nothing was due that day.</td></tr>
+  <tr><td>Brief came twice, or not at all</td><td>Look for a <code>state/sent-YYYY-MM-DD</code> file. Delete it to allow another send today.</td></tr>
+  <tr><td>Your connectors have different names</td><td>Run <code>claude mcp list</code> in <code>assistant/</code> and update the <code>mcp__claude_ai_…</code> names in <code>assistant/.claude/settings.json</code>.</td></tr>
+</table></div>
+
+<footer>
+  Consuella is MIT-licensed open source and isn't affiliated with WhatsApp, Meta, Notion or Anthropic. Windows support is new; please report problems on GitHub.
+</footer>
+
+</div>
+<script>
+  document.querySelectorAll('.copy').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const text = btn.parentElement.querySelector('pre').innerText;
+      try { await navigator.clipboard.writeText(text); btn.textContent = 'Copied'; }
+      catch { btn.textContent = 'Select & copy'; }
+      setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
+    });
+  });
+  const KEY = 'consuella-setup-checks';
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { saved = {}; }
+  document.querySelectorAll('#prereq-list input').forEach((box) => {
+    box.checked = !!saved[box.id];
+    box.addEventListener('change', () => {
+      saved[box.id] = box.checked;
+      try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* storage blocked */ }
+    });
+  });
+</script>
+</body>
+</html>
