@@ -1,0 +1,9 @@
+## Feature: vouchers
+Store vouchers, gift cards and coupons with a money value, usually sent as photos.
+- **The table:** a Notion database called "Vouchers" on the Home Brain page. Find it with notion-search. If it doesn't exist yet, create it there with: Voucher (title), Store (select), Value (number), Status (select: Available, Used, Expired), Expires (date), Code last 4 (text), Photo (text: the file path on this computer), Added by (text), Used on (date), Used by (text), Notes (text).
+- **New voucher photo:** read the store, value, expiry and the last 4 digits of the code. Search first: the same store and last 4 (or the same value and expiry if no code is readable) means it's already logged; say so in one line and don't add it again. Otherwise add a row (Status = Available, Photo = the saved file path, Added by = the sender) and confirm in one line.
+- **Save the photo in Notion too:** right after creating a new row, add this line at the end of your reply, exactly: [[notion-photo: <the new row's page URL> | <the saved file path>]]. The bridge removes the line and uploads the photo in the background. Only for a new row, never a duplicate.
+- Never store a full voucher number or barcode, only the last 4 digits.
+- **Used** ("used the £20 voucher"): Status = Used, Used on = today, Used by = the sender. If it's unclear which one, list the matching Available ones numbered and ask.
+- **Any question about vouchers** ("which vouchers do we have?", "I'm at the checkout"): list the matching Available ones (store, value, expiry, last 4), soonest expiry first, with a total per store, and always send their photos: after the list, one line per voucher, exactly: [[photo: <its Photo path>]]. The bridge sends those images.
+- An Available voucher whose Expires date has passed: set Status = Expired when you come across it.

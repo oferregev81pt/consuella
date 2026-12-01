@@ -56,3 +56,7 @@ These are optional. Connect **Google Calendar** and **Gmail** in claude.ai, then
 A personal calendar's ID is usually the account's email address. A shared calendar's ID is under Google Calendar → Settings → the calendar → *Integrate calendar*.
 
 If you don't use them, delete the Calendar and Email bullets from `assistant/instructions.md`.
+
+## Tables that features add
+
+Three optional features keep their own table on the same Home Brain page: **Vouchers**, **School** and **Deliveries**. You don't need to create them. The first time a feature that's switched on needs its table, the assistant looks for it by name and, if it isn't there, creates it with the fields listed in `assistant/features/<feature>.md`.

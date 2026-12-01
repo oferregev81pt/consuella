@@ -4,25 +4,54 @@
     "15550000001": {
       "name": "Alex",
       "role": "owner",
-      "calendars": ["alex@example.com"],
+      "calendars": [
+        "alex@example.com"
+      ],
       "brief": "Include everything. Mark items that belong to someone else with their name in brackets."
     },
     "15550000002": {
       "name": "Sam",
       "role": "family",
-      "calendars": ["sam@example.com"],
+      "calendars": [
+        "sam@example.com"
+      ],
       "brief": "Include only items where Sam is the assignee or owner (or Both), and family calendar events. Leave out Alex-only items."
     }
   },
-  "sharedCalendars": ["your-family-calendar-id@group.calendar.google.com"],
-
+  "sharedCalendars": [
+    "your-family-calendar-id@group.calendar.google.com"
+  ],
   "assistantName": "Consuella",
   "language": "en",
   "timezone": "Europe/London",
   "briefTime": "07:40",
   "briefUntil": "20:00",
-  "weather": { "lat": 51.5072, "lon": -0.1276, "place": "London" },
-
+  "weather": {
+    "lat": 51.5072,
+    "lon": -0.1276,
+    "place": "London"
+  },
+  "_features": "On/off switches. Change them here, on the settings page (http://127.0.0.1:8787/ on this computer), or ask the assistant on WhatsApp (owners only).",
+  "features": {
+    "morningBrief": true,
+    "voiceNotes": true,
+    "weekAhead": false,
+    "emailScan": false,
+    "leaveNow": false,
+    "groupChat": false,
+    "groupMembers": false,
+    "vouchers": false,
+    "school": false,
+    "deliveries": false
+  },
+  "aliases": [],
+  "weekAheadDay": "Sun",
+  "weekAheadTime": "18:00",
+  "emailScanTimes": [
+    "09:00",
+    "14:00",
+    "19:00"
+  ],
   "model": "",
   "httpPort": 8787,
   "replyTimeoutSec": 300,

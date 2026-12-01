@@ -14,6 +14,8 @@ import { loadConfig, zonedNow, STATE_DIR } from './lib/config.mjs';
 import { runClaude } from './lib/claude.mjs';
 import { morningLine } from './lib/weather.mjs';
 import { t } from './lib/i18n.mjs';
+import { isOn } from './lib/features.mjs';
+import { adminToken, TOKEN_HEADER } from './lib/admin.mjs';
 
 const LOCK_DIR = path.join(STATE_DIR, 'sweep.lock');
 const STALE_LOCK_MS = 30 * 60 * 1000;
@@ -29,6 +31,9 @@ export function buildPrompt(cfg, person, { date, weekday }, weather) {
     'Assets & Warranties: "Warranty until" within the next 30 days, or passed in the last 7 days. Include the service phone.',
     'Renewals: days until Expires ≤ "Remind days before" (default 30), or already expired. If Auto-renews is checked, it\'s only a heads-up.',
   ];
+  if (isOn('school')) steps.push('School (the "School" database, if it exists): the kids\' To do items due today or in the next 3 days, by kid.');
+  if (isOn('vouchers')) steps.push('Vouchers (the "Vouchers" database, if it exists): Available vouchers that expire within 14 days.');
+  if (isOn('deliveries')) steps.push('Deliveries (the "Deliveries" database, if it exists): packages Ready for pickup (place, code, last day) or Out for delivery.');
   if (calendars.length) steps.push(`Google Calendar: read these calendars: ${calendars.join(', ')}. Personal and family events today (skip work meetings).`);
 
   const weatherRule = weather
@@ -41,7 +46,7 @@ Anti-nag rule: mention overdue, expired and due-within-3-days items every day. M
 
 Who this message is for: ${filter}
 
-Write ONE short WhatsApp message in ${L.languageName} (plain text, *bold* allowed, no markdown headers). ${weatherRule} Then these sections, leaving out any that are empty: ${L.briefSections.join(', ')}. End with one line: "${L.briefClosing}". If there is nothing in any section, reply with exactly NOTHING (do not send a weather-only message).`;
+Write ONE short WhatsApp message in ${L.languageName} (plain text, *bold* allowed, no markdown headers). ${weatherRule} Then these sections, leaving out any that are empty: ${L.briefSections.join(', ')}. School, vouchers and deliveries, if any, go in one short extra section each (📚, 🎟️, 📦). End with one line: "${L.briefClosing}". If there is nothing in any section, reply with exactly NOTHING (do not send a weather-only message).`;
 }
 
 function takeLock() {
@@ -94,7 +99,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   const cfg = loadConfig();
   const send = async (to, text) => {
     try {
-      const r = await fetch(`http://127.0.0.1:${cfg.httpPort}/send`, { method: 'POST', body: JSON.stringify({ to, text }) });
+      const r = await fetch(`http://127.0.0.1:${cfg.httpPort}/send`, { method: 'POST', headers: { [TOKEN_HEADER]: adminToken() }, body: JSON.stringify({ to, text }) });
       const body = await r.text();
       if (!r.ok) console.error(`send to ${cfg.people[to]?.name}: ${body}`);
       return r.ok;

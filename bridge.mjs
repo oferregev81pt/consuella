@@ -1,9 +1,13 @@
 // WhatsApp bridge: the one long-running process.
 // - Links a spare WhatsApp number as a "linked device" (like WhatsApp Web) and relays
 //   messages from people in config.json to Claude Code (`claude -p`, run in assistant/).
-// - Sends the morning brief itself once a day, catching up if the computer was asleep.
+// - Optional features (lib/features.mjs), switched on and off without a restart: family
+//   group chat, email scan, week ahead, leave-now pings, vouchers, school, deliveries.
+// - Sends the morning brief and the other scheduled messages itself, catching up if the
+//   computer was asleep.
 // - Restarts itself (via the OS service) if WhatsApp stays disconnected too long.
-// - Serves http://127.0.0.1:<port>/health and /send for scripts on this computer.
+// - Serves http://127.0.0.1:<port>/ (settings page), /health and /send for this computer
+//   only; changes need the token in state/admin-token (see lib/admin.mjs).
 //
 //   node bridge.mjs          run (normally started by the service install.mjs sets up)
 //   node bridge.mjs --pair   show the QR code, link the spare phone, then exit
@@ -22,31 +26,43 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  loadConfig, owners, findPhone, zonedNow, hhmmToMins, STATE_DIR, INBOX_DIR,
+  loadConfig, owners, findPhone, zonedNow, hhmmToMins, STATE_DIR, INBOX_DIR, ASSISTANT_DIR,
 } from './lib/config.mjs';
-import { runClaude } from './lib/claude.mjs';
+import { runClaude, isNothing } from './lib/claude.mjs';
+import { isOn, featureList, setFeature, isFeature } from './lib/features.mjs';
+import { adminToken, hostAllowed, tokenOk, settingsPage } from './lib/admin.mjs';
 import { writeQrPage, openQrPage, QR_PAGE } from './lib/qr.mjs';
 import { keepAwake } from './lib/platform.mjs';
 import { t } from './lib/i18n.mjs';
 import { runSweep, sentMarker } from './sweep.mjs';
+import { emailScan, weekAhead, todayEvents } from './lib/jobs.mjs';
+import { leaveTick } from './lib/leave.mjs';
 
 const cfg = loadConfig();
 const L = t(cfg.language);
 const AUTH_DIR = path.join(STATE_DIR, 'auth');
 const SESSIONS_FILE = path.join(STATE_DIR, 'sessions.json');
+const SENT_FILE = path.join(STATE_DIR, 'sent-index.json');  // ids + text of messages we sent (for 👍 and replies)
+const PUSHED_FILE = path.join(STATE_DIR, 'pushed.json');    // automatic messages Claude hasn't seen yet
+const GROUPS_FILE = path.join(STATE_DIR, 'groups.json');    // groups an owner registered with /group
 const RESTART_NOTE = path.join(STATE_DIR, 'restart-reason.txt');
 const OFFLINE_LIMIT_MS = 15 * 60 * 1000; // give up and let the service restart us after this
+const SETTINGS_URL = `http://127.0.0.1:${cfg.httpPort}/`;
 fs.mkdirSync(AUTH_DIR, { recursive: true });
 fs.mkdirSync(INBOX_DIR, { recursive: true });
 
 const PAIR_ONLY = process.argv.includes('--pair');
 const log = pino({ level: process.env.LOG_LEVEL || 'info' });
 const people = cfg.people;
-const sessions = fs.existsSync(SESSIONS_FILE) ? JSON.parse(fs.readFileSync(SESSIONS_FILE, 'utf8')) : {};
-const saveSessions = () => fs.writeFileSync(SESSIONS_FILE, JSON.stringify(sessions, null, 2));
+const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
+const writeJson = (f, v) => fs.writeFileSync(f, JSON.stringify(v, null, 2));
+const sessions = readJson(SESSIONS_FILE, {});
+const saveSessions = () => writeJson(SESSIONS_FILE, sessions);
 
 // ---------- helpers ----------
 const digits = (jid) => (jid || '').split('@')[0].split(':')[0].replace(/\D/g, '');
+const jidOf = (phone) => `${phone}@s.whatsapp.net`;
+const isOwner = (person) => person?.role === 'owner';
 
 /** The allowlisted phone a message came from, or null. Handles LID addressing (WhatsApp's newer IDs). */
 function senderPhone(key) {
@@ -58,50 +74,166 @@ function senderPhone(key) {
   return null;
 }
 
-function textOf(m) {
-  const msg = m.message || {};
+function textOf(msg = {}) {
   return (
     msg.conversation ||
     msg.extendedTextMessage?.text ||
     msg.imageMessage?.caption ||
+    msg.videoMessage?.caption ||
     msg.documentMessage?.caption ||
     msg.documentWithCaptionMessage?.message?.documentMessage?.caption ||
     ''
   ).trim();
 }
 
-/** Ask Claude, resuming this person's conversation. Returns the reply text. */
-async function askClaude(phone, prompt) {
-  const { code, out, err } = await runClaude(cfg, prompt, { resume: sessions[phone] });
+/** The contextInfo (quote / mentions) of whatever kind of message this is. */
+function contextOf(msg = {}) {
+  for (const v of Object.values(msg)) if (v && typeof v === 'object' && v.contextInfo) return v.contextInfo;
+  return msg.documentWithCaptionMessage?.message?.documentMessage?.contextInfo || null;
+}
+
+const today = () => { const { date, weekday } = zonedNow(cfg.timezone); return `${weekday} ${date}, ${cfg.timezone}`; };
+
+/** Ask Claude, resuming the conversation stored under `key`. Returns the reply text. */
+async function askClaude(key, prompt, { member = false } = {}) {
+  const { code, out, err } = await runClaude(cfg, prompt, { resume: key && sessions[key], member });
   try {
     const j = JSON.parse(out);
-    if (j.session_id) { sessions[phone] = j.session_id; saveSessions(); }
+    if (key && j.session_id) { sessions[key] = j.session_id; saveSessions(); }
     return j.result || (j.is_error ? `⚠️ ${j.subtype || 'error'}` : '…');
   } catch {
     log.error({ code, err: err.slice(-2000), out: out.slice(-500) }, 'claude failed');
     // A stale --resume id is the usual cause: forget it so the next message starts fresh.
-    if (sessions[phone]) { delete sessions[phone]; saveSessions(); }
+    if (key && sessions[key]) { delete sessions[key]; saveSessions(); }
     return L.error;
   }
 }
 
-// One message at a time per person, so replies keep their order.
+// One message at a time per conversation, so replies keep their order.
 const queues = new Map();
-const enqueue = (phone, fn) => {
-  const next = (queues.get(phone) || Promise.resolve()).then(fn).catch((e) => log.error(e));
-  queues.set(phone, next);
+const enqueue = (key, fn) => {
+  const next = (queues.get(key) || Promise.resolve()).then(fn).catch((e) => log.error(e));
+  queues.set(key, next);
   return next;
 };
 
 // WhatsApp caps a message at ~65k chars; keep chunks readable.
 const chunks = (s, n = 3500) => { const r = []; for (let i = 0; i < s.length; i += n) r.push(s.slice(i, i + n)); return r; };
 
-async function sendText(phone, text) {
-  if (!ready) return false;
+// ---------- what we sent (so a 👍 or a quoted reply can be tied back to it) ----------
+const sentIndex = readJson(SENT_FILE, {});
+let sentDirty = false;
+function rememberSent(msg, jid, text) {
+  const id = msg?.key?.id;
+  if (!id) return;
+  sentIndex[id] = { jid, text: String(text).slice(0, 4000), ts: Date.now() };
+  const ids = Object.keys(sentIndex);
+  if (ids.length > 300) for (const k of ids.sort((a, b) => sentIndex[a].ts - sentIndex[b].ts).slice(0, ids.length - 300)) delete sentIndex[k];
+  sentDirty = true;
+}
+setInterval(() => { if (sentDirty) { writeJson(SENT_FILE, sentIndex); sentDirty = false; } }, 5000).unref();
+
+async function sendText(jid, text, opts = {}) {
+  let last;
+  for (const part of chunks(String(text || ''))) {
+    last = await sock.sendMessage(jid, { text: part }, opts);
+    rememberSent(last, jid, part);
+  }
+  if (jid.endsWith('@g.us')) groupBufPush(jid, `${cfg.assistantName} (you)`, text);
+  return last;
+}
+
+// Automatic messages (brief, scans, week ahead, leave-now) go out outside the person's Claude
+// conversation. Keep them and hand them to Claude with the person's next message, so a short
+// "yes", "done" or "add 2" makes sense.
+const pushed = readJson(PUSHED_FILE, {});
+const PUSH_KEEP_MS = 36 * 3600 * 1000;
+function rememberPushed(phone, text) {
+  const cutoff = Date.now() - PUSH_KEEP_MS;
+  pushed[phone] = [...(pushed[phone] || []).filter((p) => p.ts > cutoff), { ts: Date.now(), text: String(text).slice(0, 4000) }].slice(-4);
+  writeJson(PUSHED_FILE, pushed);
+}
+function takePushed(phone) {
+  const list = (pushed[phone] || []).filter((p) => p.ts > Date.now() - PUSH_KEEP_MS);
+  if (pushed[phone]) { delete pushed[phone]; writeJson(PUSHED_FILE, pushed); }
+  return list;
+}
+
+/** Send an automatic message to a person (by phone). True only if WhatsApp accepted it. */
+async function pushTo(phone, text) {
+  if (!ready || !people[phone]) return false;
+  try { await sendText(jidOf(phone), text); rememberPushed(phone, text); return true; }
+  catch (e) { log.error(e, 'send failed'); return false; }
+}
+
+// ---------- reply directives ----------
+// Claude's reply may end with lines the bridge acts on and removes:
+//   [[photo: inbox/<file>]]                    send that photo (only files inside assistant/inbox)
+//   [[notion-photo: <page> | inbox/<file>]]    upload that photo into a Notion page (vouchers)
+//   [[feature: <key> on|off]]                  switch a feature (only when an owner asked)
+const inInbox = (p) => {
+  const f = path.resolve(ASSISTANT_DIR, String(p).trim());
+  return f.startsWith(INBOX_DIR + path.sep) && /\.(jpe?g|png|webp)$/i.test(f) && fs.existsSync(f) ? f : null;
+};
+
+function notionPhoto(page, p) {
+  const file = inInbox(p);
+  if (!file || !/^[\w:/.?=&%-]+$/.test(page)) { log.warn({ page, p }, 'notion-photo refused'); return; }
+  const attempt = async (n) => {
+    try { const { attachPhoto } = await import('./lib/notion-upload.mjs'); await attachPhoto(cfg, page, file); log.info({ file }, 'photo saved to Notion'); }
+    catch (e) { log.warn({ e: e.message, n }, 'notion photo upload failed'); if (n < 2) setTimeout(() => attempt(n + 1), 2 * 60 * 1000); }
+  };
+  attempt(1);
+}
+
+async function sendReply(jid, reply, person, opts = {}) {
+  const photos = [];
+  const switches = [];
+  const text = String(reply)
+    .replace(/\[\[notion-photo:\s*([^|\]]+?)\s*\|\s*([^\]]+?)\s*\]\]/g, (_, page, p) => { if (isOn('vouchers')) notionPhoto(page, p); return ''; })
+    .replace(/\[\[photo:\s*([^\]]+?)\s*\]\]/g, (_, p) => { photos.push(p); return ''; })
+    .replace(/\[\[feature:\s*(\w+)\s+(on|off)\s*\]\]/gi, (_, key, v) => { switches.push([key, v.toLowerCase() === 'on']); return ''; })
+    .replace(/\n{3,}/g, '\n\n').trim();
+  if (text) await sendText(jid, text, opts);
+  for (const p of photos) {
+    const file = inInbox(p);
+    if (!file) { log.warn({ p }, 'refused or missing photo'); await sendText(jid, L.photoMissing); continue; }
+    const sent = await sock.sendMessage(jid, { image: fs.readFileSync(file) });
+    rememberSent(sent, jid, `[photo ${path.basename(file)}]`);
+  }
+  for (const [key, on] of switches) {
+    if (!isOwner(person) || !isFeature(key)) { log.warn({ key, from: person?.name }, 'feature switch refused'); continue; }
+    const f = setFeature(key, on);
+    log.info({ key, on, by: person.name }, 'feature switched on WhatsApp');
+    await sendText(jid, on ? L.featureOn(f.name) : L.featureOff(f.name));
+  }
+}
+
+const featureSummary = () => L.featureList(featureList().map((f) => `${f.enabled ? '✅' : '⏸️'} ${f.name}`).join('\n'), SETTINGS_URL);
+
+// ---------- media ----------
+/** Photos and PDFs go to assistant/inbox so Claude can read them (the Read(./inbox/**) rule). */
+async function saveMedia(m, phone) {
+  const msg = m.message;
+  const media = msg.imageMessage || msg.documentMessage || msg.documentWithCaptionMessage?.message?.documentMessage;
+  if (!media) return null;
   try {
-    for (const part of chunks(String(text || ''))) await sock.sendMessage(`${phone}@s.whatsapp.net`, { text: part });
-    return true;
-  } catch (e) { log.error(e, 'send failed'); return false; }
+    const buf = await downloadMediaMessage(m, 'buffer', {}, { logger: log, reuploadRequest: sock.updateMediaMessage });
+    const ext = msg.imageMessage ? 'jpg' : (media.fileName?.split('.').pop()?.replace(/[^\w]/g, '') || 'bin');
+    const name = `${Date.now()}-${phone}.${ext}`;
+    fs.writeFileSync(path.join(INBOX_DIR, name), buf);
+    return `inbox/${name}`;
+  } catch (e) { log.error(e, 'media download failed'); return null; }
+}
+const attachNote = (rel) => (rel ? `\n[Attached file saved at: ${rel}]` : '');
+
+/** Voice notes: transcribed locally with Whisper (lib/voice.mjs). */
+async function transcribe(m, phone) {
+  const buf = await downloadMediaMessage(m, 'buffer', {}, { logger: log, reuploadRequest: sock.updateMediaMessage });
+  const file = path.join(INBOX_DIR, `${Date.now()}-${phone}.ogg`);
+  fs.writeFileSync(file, buf);
+  const { transcribeAudio } = await import('./lib/voice.mjs');
+  return transcribeAudio(file);
 }
 
 // ---------- WhatsApp ----------
@@ -111,6 +243,7 @@ let readySince = null;
 let offlineSince = Date.now();
 let loggedOut = false;
 let qrShown = false;
+const seenIds = new Set(); // message ids already handled (guards against duplicates on reconnect)
 
 async function start() {
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
@@ -132,7 +265,7 @@ async function start() {
       }
       writeQrPage(qr);
       if (!qrShown) { qrShown = true; openQrPage(); }
-      console.log(`\nScan this QR from the SPARE phone: WhatsApp → Settings → Linked devices → Link a device`);
+      console.log('\nScan this QR from the SPARE phone: WhatsApp → Settings → Linked devices → Link a device');
       console.log(`(It's also open in your browser: ${QR_PAGE})\n`);
       qrcode.generate(qr, { small: true });
     }
@@ -163,70 +296,238 @@ async function start() {
   });
 
   sock.ev.on('messages.upsert', ({ messages, type }) => {
-    if (type !== 'notify') return;
+    // 'notify' = live. Messages that arrived while the bridge was restarting can come as
+    // 'append'; take those too if they're under 10 minutes old (older ones are history).
+    if (type !== 'notify' && type !== 'append') return;
     for (const m of messages) {
       if (!m.message || m.key.fromMe) continue;
-      if (m.key.remoteJid?.endsWith('@g.us')) continue; // ignore groups
+      if (type === 'append' && Date.now() / 1000 - Number(m.messageTimestamp || 0) > 600) continue;
+      if (seenIds.has(m.key.id)) continue;
+      seenIds.add(m.key.id); if (seenIds.size > 2000) seenIds.delete(seenIds.values().next().value);
+      const jid = m.key.remoteJid;
       const phone = senderPhone(m.key);
-      if (!phone) { log.info({ from: m.key.remoteJid }, 'ignored message from unknown sender'); continue; }
-      enqueue(phone, () => handle(m, m.key.remoteJid, phone, people[phone]));
+      if (jid?.endsWith('@g.us')) { onGroupMessage(m, jid, phone); continue; }
+      if (!phone) { log.info({ from: jid }, 'ignored message from unknown sender'); continue; }
+      enqueue(phone, () => handle(m, jid, phone, people[phone]));
     }
   });
 }
 
+// ---------- private chats ----------
 async function handle(m, jid, phone, person) {
-  let text = textOf(m);
   const msg = m.message;
+  let text = textOf(msg);
+
+  // A 👍 on one of our messages = "yes, go ahead". Other reactions are ignored.
+  let approved = null;
+  if (msg.reactionMessage) {
+    const ours = sentIndex[msg.reactionMessage.key?.id];
+    if (!ours || !/^👍/.test(msg.reactionMessage.text || '')) return;
+    approved = ours.text;
+  }
 
   if (/^\/(new|reset|חדש)$/i.test(text)) {
     delete sessions[phone]; saveSessions();
-    await sock.sendMessage(jid, { text: L.newChat });
+    await sendText(jid, L.newChat);
     return;
   }
+  if (/^\/features$/i.test(text)) { await sendText(jid, featureSummary()); return; }
 
-  // Photos and PDFs (receipts, warranty cards) go to assistant/inbox so Claude can read them.
-  // The prompt uses a path relative to assistant/, which matches the Read(./inbox/**) rule.
-  let attachment = '';
-  const media = msg.imageMessage || msg.documentMessage || msg.documentWithCaptionMessage?.message?.documentMessage;
-  if (media) {
-    try {
-      const buf = await downloadMediaMessage(m, 'buffer', {}, { logger: log, reuploadRequest: sock.updateMediaMessage });
-      const ext = msg.imageMessage ? 'jpg' : (media.fileName?.split('.').pop()?.replace(/[^\w]/g, '') || 'bin');
-      const name = `${Date.now()}-${phone}.${ext}`;
-      fs.writeFileSync(path.join(INBOX_DIR, name), buf);
-      attachment = `\n[Attached file saved at: inbox/${name}]`;
-    } catch (e) { log.error(e, 'media download failed'); }
-  }
-
-  // Voice notes: transcribed locally with Whisper (lib/voice.mjs).
+  const attachment = await saveMedia(m, phone);
   let voiceNote = false;
-  const audio = msg.audioMessage || msg.pttMessage;
-  if (audio) {
+  if (msg.audioMessage || msg.pttMessage) {
+    if (!isOn('voiceNotes')) { await sendText(jid, L.voiceOff); return; }
     await sock.sendPresenceUpdate('composing', jid).catch(() => {});
     try {
-      const buf = await downloadMediaMessage(m, 'buffer', {}, { logger: log, reuploadRequest: sock.updateMediaMessage });
-      const file = path.join(INBOX_DIR, `${Date.now()}-${phone}.ogg`);
-      fs.writeFileSync(file, buf);
-      const { transcribeAudio } = await import('./lib/voice.mjs');
-      const spoken = await transcribeAudio(file);
-      if (!spoken) { await sock.sendMessage(jid, { text: L.voiceUnclear }); return; }
+      const spoken = await transcribe(m, phone);
+      if (!spoken) { await sendText(jid, L.voiceUnclear); return; }
       text = text ? `${text}\n${spoken}` : spoken;
       voiceNote = true;
     } catch (e) {
       log.error(e, 'voice transcription failed');
-      await sock.sendMessage(jid, { text: L.voiceFailed });
+      await sendText(jid, L.voiceFailed);
       return;
     }
   }
-  if (!text && !attachment) return;
+  if (!text && !attachment && !approved) return;
 
   await sock.sendPresenceUpdate('composing', jid).catch(() => {});
-  const { date, weekday } = zonedNow(cfg.timezone);
-  const header = `[WhatsApp message from ${person.name} (${person.role || 'member'}), today is ${weekday} ${date}, ${cfg.timezone}` +
-    `${voiceNote ? '; transcribed from a voice note, so wording may have small errors' : ''}]`;
-  const reply = await askClaude(phone, `${header}\n${text || '(no text)'}${attachment}`);
+  const lines = [`[WhatsApp message from ${person.name} (${person.role || 'family'}), today is ${today()}` +
+    `${voiceNote ? '; transcribed from a voice note, so wording may have small errors' : ''}]`];
+  const auto = takePushed(phone);
+  if (auto.length) lines.push(`[Automatic messages you sent ${person.name} since their last message, for context:]\n${auto.map((a) => `---\n${a.text}`).join('\n')}`);
+  const ctx = contextOf(msg);
+  const quoted = ctx?.stanzaId && sentIndex[ctx.stanzaId];
+  if (approved) lines.push(`[${person.name} reacted 👍 to this message of yours, meaning "yes, go ahead" (all items, if it listed several). If it suggested or asked something, do it now and confirm briefly. If it asked nothing, reply exactly NOTHING.]\n${approved}`);
+  else {
+    if (quoted) lines.push(`[They are replying to this message of yours:]\n${quoted.text}`);
+    lines.push(`${text || '(no text)'}${attachNote(attachment)}`);
+  }
+  const reply = await askClaude(phone, lines.join('\n'));
   await sock.sendPresenceUpdate('paused', jid).catch(() => {});
-  for (const part of chunks(reply)) await sock.sendMessage(jid, { text: part });
+  if (isNothing(reply)) return;
+  await sendReply(jid, reply, person);
+}
+
+// ---------- group chats (feature "groupChat") ----------
+// Privacy rules:
+//  - Only groups an owner registered by sending /group inside them are listened to (/ungroup
+//    stops it). Every other group is ignored entirely: nothing read, nothing stored.
+//  - A message reaches Claude only if it says the assistant's name, @mentions it, replies to
+//    one of its messages, or is a 👍 on one of its messages.
+//  - The last 5 other text messages are kept in memory only (never written to disk, gone on
+//    restart) and passed on only when it's called, so "add that" works.
+//  - With vouchers / school / deliveries on, photos and messages with school or courier words
+//    are checked once; anything else is dropped with no reply and no record (photos deleted).
+//  - People not in config.json can only call it when "groupMembers" is on, and then run with
+//    email tools blocked (lib/claude.mjs).
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const NAME_RE = new RegExp(`(${[cfg.assistantName, ...(cfg.aliases || [])].filter(Boolean).map(escRe).join('|')})`, 'i');
+const SCHOOL_RE = /(\btests?\b|\bexams?\b|\bquiz|homework|assignment|project due|hand in|presentation|מבחן|מבחנים|בוחן|בחינ|בגרות|שיעורי[ -]?בית|הגשה|להגיש|מטלה|מטלות|פרויקט|מצגת)/i;
+const DELIVERY_RE = /(parcel|package|delivery|tracking|pickup point|pick-up point|locker|courier|out for delivery|חבילה|משלוח|נקודת איסוף|לוקר|קוד איסוף|מספר מעקב|שליח)/i;
+let groups = readJson(GROUPS_FILE, []);
+const saveGroups = () => writeJson(GROUPS_FILE, groups);
+const isRegistered = (jid) => groups.some((g) => g.jid === jid);
+const groupBufs = new Map(); // jid → last 5 texts, memory only
+function groupBufPush(jid, name, text) {
+  if (!text) return;
+  const buf = groupBufs.get(jid) || [];
+  buf.push({ name, text: String(text).slice(0, 600), ts: Date.now() });
+  while (buf.length > 5) buf.shift();
+  groupBufs.set(jid, buf);
+}
+const groupContext = (jid) => (groupBufs.get(jid) || []).filter((g) => g.ts > Date.now() - 30 * 60 * 1000).map((g) => `- ${g.name}: ${g.text}`).join('\n');
+// What happened to each group message, without its content (to diagnose "it didn't answer").
+const glog = (jid, person, what) => log.info({ group: jid.split('@')[0].slice(-6), from: person.name, what }, 'group message');
+function mentionsMe(ctx) {
+  const mine = [sock?.user?.id, sock?.user?.lid].filter(Boolean).map(digits);
+  return (ctx?.mentionedJid || []).some((j) => mine.includes(digits(j)));
+}
+function groupChecks() {
+  return ['vouchers', 'school', 'deliveries'].filter((k) => isOn(k));
+}
+
+function onGroupMessage(m, jid, phone) {
+  if (!isOn('groupChat')) return;
+  let person = phone && people[phone];
+  if (!person) {
+    if (!isRegistered(jid) || !isOn('groupMembers')) return; // never read, never stored
+    const k = m.key;
+    const from = [k.participantAlt, k.participant].find((j) => j?.endsWith('@s.whatsapp.net')) || k.participant || '';
+    phone = digits(from) || 'member';
+    person = { name: (m.pushName || '').trim() || 'a group member', role: 'member' };
+  }
+  const msg = m.message;
+  const text = textOf(msg);
+  const q = `g:${jid}`;
+
+  // Registering a group is an explicit act by an owner, from inside the group.
+  if (/^\/group$/i.test(text) && isOwner(person)) {
+    if (!isRegistered(jid)) { groups.push({ jid, since: new Date().toISOString() }); saveGroups(); }
+    log.info({ groups: groups.length }, 'group registered');
+    const checks = groupChecks().map((k) => L.groupChecks[k]);
+    enqueue(q, () => sendText(jid, checks.length ? L.groupOnWithChecks(cfg.assistantName, checks.join(', ')) : L.groupOn(cfg.assistantName)));
+    return;
+  }
+  if (!isRegistered(jid)) return;
+  if (/^\/ungroup$/i.test(text) && isOwner(person)) {
+    groups = groups.filter((g) => g.jid !== jid); saveGroups(); groupBufs.delete(jid);
+    log.info('group unregistered');
+    enqueue(q, () => sendText(jid, L.groupOff));
+    return;
+  }
+
+  const reaction = msg.reactionMessage;
+  if (reaction) {
+    const ours = sentIndex[reaction.key?.id];
+    if (ours && /^👍/.test(reaction.text || '')) { glog(jid, person, 'approved 👍'); enqueue(q, () => handleGroup(m, jid, phone, person, { approved: ours.text })); }
+    return;
+  }
+
+  const ctx = contextOf(msg);
+  const quotedOurs = ctx?.stanzaId && sentIndex[ctx.stanzaId];
+  const called = NAME_RE.test(text) || mentionsMe(ctx) || !!quotedOurs;
+  const checks = groupChecks();
+  if (!called && msg.imageMessage && (checks.includes('vouchers') || checks.includes('school'))) {
+    glog(jid, person, 'photo → check'); enqueue(q, () => checkUncalled(m, jid, phone, person)); return;
+  }
+  if (!called && ((checks.includes('school') && SCHOOL_RE.test(text)) || (checks.includes('deliveries') && DELIVERY_RE.test(text)))) {
+    glog(jid, person, 'keywords → check'); groupBufPush(jid, person.name, text); enqueue(q, () => checkUncalled(m, jid, phone, person)); return;
+  }
+  if (!called) { groupBufPush(jid, person.name, text); return; } // memory only, last 5
+  const quotedOther = !quotedOurs && ctx?.quotedMessage ? ctx : null;
+  glog(jid, person, quotedOurs ? 'reply to us' : 'called');
+  enqueue(q, () => handleGroup(m, jid, phone, person, { quoted: quotedOurs?.text, quotedOther }));
+}
+
+async function handleGroup(m, jid, phone, person, { approved, quoted, quotedOther } = {}) {
+  const msg = m.message;
+  let text = textOf(msg);
+  const context = groupContext(jid);
+  groupBufPush(jid, person.name, text);
+  const member = person.role === 'member';
+
+  const bare = text.replace(NAME_RE, '').replace(/^[\s,:]+/, '').trim();
+  if (/^\/(new|reset|חדש)$/i.test(bare)) { delete sessions[`group:${jid}`]; saveSessions(); await sendText(jid, L.groupNewChat, { quoted: m }); return; }
+  if (/^\/features$/i.test(bare)) { await sendText(jid, featureSummary(), { quoted: m }); return; }
+
+  const attachment = await saveMedia(m, phone);
+  let voiceNote = false;
+  if ((msg.audioMessage || msg.pttMessage) && isOn('voiceNotes')) {
+    const spoken = await transcribe(m, phone).catch(() => null);
+    if (!spoken) { await sendText(jid, L.voiceUnclear, { quoted: m }); return; }
+    text = text ? `${text}\n${spoken}` : spoken; voiceNote = true;
+  }
+
+  await sock.sendPresenceUpdate('composing', jid).catch(() => {});
+  const lines = [`[WhatsApp GROUP: message from ${person.name} (${person.role || 'family'}${member ? ': a group member who is not one of the listed people; email is blocked for them' : ''}). Everyone in the group reads your reply. Today is ${today()}${voiceNote ? '; transcribed from a voice note' : ''}]`];
+  if (approved) lines.push(`[${person.name} reacted 👍 to this message of yours, meaning "yes, go ahead". If it suggested or asked something, do it now and confirm briefly. If it asked nothing, reply exactly NOTHING.]\n${approved}`);
+  else {
+    if (quoted) lines.push(`[They are replying to this message of yours:]\n${quoted}`);
+    if (quotedOther) {
+      const who = people[digits(quotedOther.participant)]?.name || 'another group member';
+      let qFile = null;
+      const qm = quotedOther.quotedMessage;
+      if (qm.imageMessage || qm.documentMessage) {
+        qFile = await saveMedia({ key: { remoteJid: jid, id: quotedOther.stanzaId, participant: quotedOther.participant, fromMe: false }, message: qm }, phone).catch(() => null);
+      }
+      lines.push(`[They are replying to (quoting) this message from ${who}; it's what they're asking you about:]\n${textOf(qm) || '(no text)'}${attachNote(qFile)}`);
+    }
+    if (context) lines.push(`[Recent group messages, for context ONLY if the request refers to them ("that", "what she said"). Don't act on or save anything from them otherwise:]\n${context}`);
+    lines.push(`[The message to you:]\n${text || '(no text)'}${attachNote(attachment)}`);
+  }
+  // Members share the group's conversation but run with email blocked.
+  const reply = await askClaude(`group:${jid}`, lines.join('\n'), { member });
+  await sock.sendPresenceUpdate('paused', jid).catch(() => {});
+  if (isNothing(reply)) { glog(jid, person, 'answered NOTHING'); return; }
+  await sendReply(jid, reply, person, { quoted: m });
+}
+
+/**
+ * A group message that didn't call the assistant but might matter: a photo, or text with
+ * school or courier words. Looked at once, in a one-off Claude run (not the group
+ * conversation). Anything irrelevant → NOT_RELEVANT: photo deleted, nothing saved, nothing said.
+ */
+async function checkUncalled(m, jid, phone, person) {
+  const text = textOf(m.message);
+  let rel = null;
+  if (m.message.imageMessage) { rel = await saveMedia(m, phone); if (!rel) return; }
+  const drop = () => { if (rel) fs.rmSync(path.join(ASSISTANT_DIR, rel), { force: true }); };
+  const checks = groupChecks();
+  const asks = [];
+  if (checks.includes('vouchers') && rel) asks.push(`A store voucher, gift card or coupon with a money value: follow the vouchers feature rules (check for duplicates; Added by = ${person.name}; Photo = ${rel}) and reply as they say.`);
+  if (checks.includes('school')) asks.push('Something about the kids\' school with a date (an exam, quiz, homework, project, presentation): follow the school feature rules for an UNASKED item. Add nothing yet; reply only with the short suggestion, or exactly NOTHING if it\'s already in the School table.');
+  if (checks.includes('deliveries') && !rel) asks.push(`A courier or package notice (ready for pickup, pickup code, out for delivery, tracking update): follow the deliveries feature rules. Record it now (For = ${person.name}) and reply with its one line.`);
+  asks.push('Anything else (including chat with no task, date or package): reply with exactly NOT_RELEVANT. Nothing else, don\'t describe it, don\'t save anything.');
+  const prompt = [
+    `[WhatsApp GROUP: ${person.name} posted this without addressing you. Today is ${today()}. Nobody asked you anything.]`,
+    rel ? `Photo: ${rel}${text ? `\nCaption: ${text}` : ''}` : `Message:\n${text}`,
+    '',
+    ...asks.map((a, i) => `${i + 1}. ${a}`),
+  ].join('\n');
+  const reply = await askClaude(null, prompt, { member: person.role === 'member' });
+  if (/^\s*NOT_RELEVANT\s*$/.test(reply) || isNothing(reply) || reply === L.error) { drop(); glog(jid, person, 'check: nothing'); return; }
+  await sendReply(jid, reply, person, { quoted: m });
 }
 
 // ---------- self-healing ----------
@@ -245,7 +546,7 @@ async function announceRestart() {
   if (!fs.existsSync(RESTART_NOTE)) return;
   const reason = fs.readFileSync(RESTART_NOTE, 'utf8').trim();
   fs.rmSync(RESTART_NOTE, { force: true });
-  for (const phone of owners(cfg)) await sendText(phone, L.backOnline(reason));
+  for (const phone of owners(cfg)) await pushTo(phone, L.backOnline(reason));
 }
 
 // ---------- morning brief ----------
@@ -255,6 +556,7 @@ const briefTries = {};
 let lastBriefTry = 0;
 let briefRunning = false;
 async function maybeBrief() {
+  if (!isOn('morningBrief')) return;
   const { date, mins } = zonedNow(cfg.timezone);
   if (mins < hhmmToMins(cfg.briefTime) || mins >= hhmmToMins(cfg.briefUntil)) return;
   if (fs.existsSync(sentMarker(date))) return;
@@ -264,7 +566,7 @@ async function maybeBrief() {
   briefRunning = true;
   log.info({ date, attempt: briefTries[date] }, 'running morning brief');
   try {
-    const result = await runSweep({ cfg, send: sendText, log });
+    const result = await runSweep({ cfg, send: pushTo, log });
     log.info({ result }, 'morning brief finished');
   } catch (e) {
     log.error(e, 'morning brief crashed');
@@ -273,29 +575,91 @@ async function maybeBrief() {
   }
 }
 
-// ---------- local HTTP endpoint (127.0.0.1 only) ----------
+// ---------- other scheduled jobs ----------
+// Each slot runs once a day, any time within `window` minutes after `at`, so a sleeping
+// computer catches up on wake. A slot is marked done only when the job succeeds; failures
+// retry every 15 minutes, up to 3 times. Markers: state/job-<id>-<date>-<HHMM>.
+const JOBS = [
+  { id: 'events', feature: 'leaveNow', at: ['06:45', '12:00'], window: 300, run: todayEvents },
+  { id: 'email', feature: 'emailScan', at: cfg.emailScanTimes, window: 240, run: emailScan },
+  { id: 'week', feature: 'weekAhead', at: [cfg.weekAheadTime], days: [cfg.weekAheadDay], window: 180, run: weekAhead },
+];
+const jobRunning = {};
+const jobTries = {};
+function maybeJobs() {
+  if (!ready) return;
+  const { date, mins } = zonedNow(cfg.timezone);
+  const day = new Intl.DateTimeFormat('en-US', { timeZone: cfg.timezone, weekday: 'short' }).format(new Date());
+  const features = Object.fromEntries(featureList().map((f) => [f.key, f.enabled]));
+  for (const job of JOBS) {
+    if (!features[job.feature] || jobRunning[job.id]) continue;
+    if (job.days && !job.days.map((d) => String(d).slice(0, 3).toLowerCase()).includes(day.toLowerCase())) continue;
+    // The latest slot that has started and is still inside its window.
+    const slot = [...(job.at || [])].reverse().find((s) => mins >= hhmmToMins(s) && mins < hhmmToMins(s) + job.window);
+    if (!slot) continue;
+    const marker = path.join(STATE_DIR, `job-${job.id}-${date}-${slot.replace(':', '')}`);
+    if (fs.existsSync(marker)) continue;
+    const tries = (jobTries[marker] ||= { n: 0, last: 0 });
+    if (tries.n >= 3 || Date.now() - tries.last < 15 * 60 * 1000) continue;
+    tries.n++; tries.last = Date.now(); jobRunning[job.id] = true;
+    log.info({ job: job.id, slot, attempt: tries.n }, 'running scheduled job');
+    job.run({ cfg, send: pushTo, log, features })
+      .then((ok) => { if (ok) fs.writeFileSync(marker, new Date().toISOString()); else log.warn({ job: job.id }, 'scheduled job failed'); })
+      .catch((e) => log.error(e, `job ${job.id} crashed`))
+      .finally(() => { jobRunning[job.id] = false; });
+  }
+}
+
+// ---------- local HTTP endpoint (127.0.0.1 only; see lib/admin.mjs) ----------
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let body = '';
+    req.on('data', (d) => { body += d; if (body.length > 1e6) req.destroy(); });
+    req.on('end', () => { try { resolve(JSON.parse(body || '{}')); } catch (e) { reject(e); } });
+    req.on('error', reject);
+  });
+}
+
 function startHttp() {
+  adminToken(); // create it now, so scripts on this computer can read it
   return new Promise((resolve) => {
-    const server = http.createServer((req, res) => {
-      if (req.method === 'GET' && req.url === '/health') {
+    const server = http.createServer(async (req, res) => {
+      if (!hostAllowed(req, cfg.httpPort)) { res.writeHead(403).end('forbidden'); return; }
+      const url = (req.url || '/').split('?')[0];
+      const json = (code, v) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(v));
+      if (req.method === 'GET' && url === '/health') {
         const whatsapp = loggedOut ? 'logged_out' : ready ? 'connected' : 'disconnected';
-        res.writeHead(ready ? 200 : 503, { 'content-type': 'application/json' })
-          .end(JSON.stringify({ whatsapp, since: readySince, pid: process.pid }));
+        json(ready ? 200 : 503, { whatsapp, since: readySince, pid: process.pid });
         return;
       }
-      if (req.method !== 'POST' || req.url !== '/send') { res.writeHead(404).end(); return; }
-      let body = '';
-      req.on('data', (d) => { body += d; if (body.length > 1e6) req.destroy(); });
-      req.on('end', async () => {
-        try {
-          const { to, text } = JSON.parse(body);
+      if (req.method === 'GET' && url === '/') {
+        const whatsapp = loggedOut ? 'logged_out' : ready ? 'connected' : 'disconnected';
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY' })
+          .end(settingsPage({ cfg, features: featureList(), whatsapp, groups: isOn('groupChat') ? groups.length : 0 }));
+        return;
+      }
+      if (!tokenOk(req)) { res.writeHead(401).end('missing or wrong token'); return; }
+      try {
+        if (req.method === 'GET' && url === '/api/features') { json(200, { features: featureList() }); return; }
+        if (req.method === 'POST' && url === '/api/features') {
+          const { key, on } = await readBody(req);
+          const f = setFeature(key, on);
+          if (!f) { res.writeHead(400).end('unknown feature'); return; }
+          log.info({ key, on: !!on }, 'feature switched on the settings page');
+          json(200, { ok: true, state: Object.fromEntries(featureList().map((x) => [x.key, x.enabled])) });
+          return;
+        }
+        if (req.method === 'POST' && url === '/send') {
+          const { to, text } = await readBody(req);
           const phone = findPhone(cfg, to);
           if (!phone) { res.writeHead(400).end('unknown recipient'); return; }
           if (!ready) { res.writeHead(503).end('whatsapp not connected'); return; }
-          const ok = await sendText(phone, text);
+          const ok = await pushTo(phone, String(text || ''));
           res.writeHead(ok ? 200 : 500).end(ok ? 'sent' : 'send failed');
-        } catch (e) { log.error(e); res.writeHead(500).end(String(e)); }
-      });
+          return;
+        }
+        res.writeHead(404).end();
+      } catch (e) { log.error(e); res.writeHead(500).end(String(e.message || e)); }
     });
     // The port doubles as a single-instance lock: a second copy exits quietly. That makes it
     // safe for the Windows scheduled task to re-launch the bridge every few minutes.
@@ -303,7 +667,7 @@ function startHttp() {
       if (e.code === 'EADDRINUSE') { log.info(`port ${cfg.httpPort} in use, bridge already running`); process.exit(0); }
       throw e;
     });
-    server.listen(cfg.httpPort, '127.0.0.1', () => { log.info(`local endpoint on 127.0.0.1:${cfg.httpPort}`); resolve(); });
+    server.listen(cfg.httpPort, '127.0.0.1', () => { log.info(`settings and local endpoint on ${SETTINGS_URL}`); resolve(); });
   });
 }
 
@@ -314,5 +678,10 @@ if (PAIR_ONLY) {
   await startHttp();
   if (cfg.keepAwake) keepAwake(log);
   await start();
-  setInterval(() => { watchdog(); maybeBrief(); }, 60 * 1000);
+  const tick = () => {
+    watchdog(); maybeBrief(); maybeJobs();
+    if (ready && isOn('leaveNow')) leaveTick({ cfg, send: pushTo, log }).catch((e) => log.warn(e, 'leave-now failed'));
+  };
+  setInterval(tick, 60 * 1000);
+  setTimeout(tick, 15 * 1000); // shortly after connecting
 }

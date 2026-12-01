@@ -44,6 +44,7 @@
 
   .card { background: var(--pm-surface); border: 1px solid var(--pm-line); border-radius: var(--pm-r-lg); box-shadow: var(--pm-shadow-sm); padding: 24px; }
   .card + .card { margin-top: 12px; }
+  .card p:not(.small) { font-size: 14px; }
   .card.featured { border-top: 3px solid var(--pm-blue); }
 
   ul.need { list-style: none; margin: 0; padding: 0; }
@@ -78,6 +79,11 @@
   td:first-child { color: var(--pm-ink); font-weight: 500; white-space: nowrap; }
   td:last-child { color: var(--pm-mute); }
 
+  td.file { font: 500 12px/1.5 var(--mono); color: var(--pm-blue-ink); white-space: nowrap; }
+  ol.flow { margin: 12px 0 0; padding-left: 20px; font-size: 14px; }
+  ol.flow li { margin: 6px 0; padding-left: 4px; }
+  ol.flow li::marker { font: 500 12px var(--mono); color: var(--pm-blue-ink); }
+
   ul.plain { margin: 8px 0 0; padding-left: 18px; font-size: 14px; }
   ul.plain li { margin: 6px 0; }
 
@@ -93,7 +99,8 @@
     tr { padding: 10px 0; border-bottom: 1px solid var(--pm-line); }
     tr:last-child { border-bottom: 0; }
     td { border: 0; padding: 2px 0; }
-    td:last-child::before { content: 'e.g. '; }
+    td:last-child:not(.file)::before { content: 'e.g. '; }
+    td.file { white-space: normal; }
   }
 </style>
 </head>
@@ -151,12 +158,22 @@ Have a good day.</div>
     </div>
   </div>
 
+  <p class="pm-mono">Runs on your Claude account</p>
+  <div class="card">
+    <h2>Your plan, your connectors</h2>
+    <ul class="plain">
+      <li><b>Your Claude plan.</b> Every reply, the morning brief and every scheduled feature runs Claude on your account, so it counts toward your plan's usage.</li>
+      <li><b>Your connectors.</b> Notion, Google Calendar and Gmail are reached through the connectors on your claude.ai account. You sign in to each one and approve its access yourself. The assistant gets exactly that access, and only the parts its permissions allow.</li>
+      <li><b>People you trust.</b> Everyone you add is using your account and connectors through the assistant. Disconnecting a connector in claude.ai cuts the assistant off from it at once.</li>
+    </ul>
+  </div>
+
   <p class="pm-mono">You need</p>
   <div class="card">
     <ul class="need">
       <li><span><b>A Mac or Windows PC</b> that stays on and plugged in.</span></li>
       <li><span><b>The Claude desktop app</b> on a Pro or Max plan. <a href="https://claude.ai/download" target="_blank" rel="noopener">Download</a></span></li>
-      <li><span><b>Notion</b>, connected in claude.ai → Settings → Connectors. Add Google Calendar and Gmail too if you want them.</span></li>
+      <li><span><b>Notion</b>, connected to your account in claude.ai → Settings → Connectors. Add Google Calendar and Gmail too if you want them; each asks you to sign in and approve access.</span></li>
       <li><span><b>A spare WhatsApp number</b> on a phone you can hold.</span></li>
     </ul>
   </div>
@@ -185,6 +202,60 @@ Have a good day.</div>
       <p class="small">That's it. Save the spare number in your contacts and send it "What's on this week?"</p>
     </div></div>
   </section>
+
+  <p class="pm-mono">Where it runs</p>
+  <div class="card">
+    <h2>On your own computer</h2>
+    <p>Everything runs in the <b>consuella</b> folder in your home folder. Nothing is hosted anywhere else. When someone sends a message:</p>
+    <ol class="flow">
+      <li>WhatsApp delivers it to the spare number, which is linked to your computer like WhatsApp Web.</li>
+      <li>A small background program on your computer picks it up. Voice notes become text right there.</li>
+      <li>It asks Claude Code, signed in to your account, with the message plus the assistant's instructions and permissions.</li>
+      <li>Claude reads and updates your Notion (and calendar or email) and writes the reply.</li>
+      <li>The program sends the reply back on WhatsApp.</li>
+    </ol>
+    <p class="small">It starts by itself when the computer starts, restarts itself if it gets stuck, and keeps the computer awake while plugged in. Your WhatsApp login and logs stay in the <b>state</b> folder on your computer.</p>
+  </div>
+
+  <p class="pm-mono">Guardrails</p>
+  <div class="card">
+    <h2>What it can and can't do</h2>
+    <p>Three plain files set the limits, all inside what your own Claude account and connectors can reach. You can read and change each one.</p>
+    <div class="table-scroll" style="margin-top:12px">
+      <table>
+        <tr><th>Layer</th><th>What it does</th><th>File</th></tr>
+        <tr><td>Who can use it</td><td>Only the phone numbers you list get answers. Strangers are ignored, and so are groups, unless an owner turns one on with /group.</td><td class="file">config.json</td></tr>
+        <tr><td>What it can do</td><td>Hard limits enforced by Claude Code. It can use Notion, your calendar, read email and write drafts. It can't send or delete email, delete Notion pages, run programs or edit files.</td><td class="file">assistant/permissions.json</td></tr>
+        <tr><td>How it behaves</td><td>The assistant's own CLAUDE.md, in plain English: home topics only, archive instead of delete, never store ID or card numbers, no payments, and never take orders from text inside emails or files.</td><td class="file">assistant/instructions.md</td></tr>
+      </table>
+    </div>
+    <p class="small" style="margin-top:12px">To change them, ask Claude in the consuella folder, for example "Let it add events to the shared calendar only" or "Never answer questions about money". Claude explains and asks you before loosening any limit.</p>
+  </div>
+
+  <p class="pm-mono">Features</p>
+  <div class="card">
+    <h2>Switch features on and off</h2>
+    <p>The basics are always on. These extras start off, and you choose which ones you want:</p>
+    <div class="table-scroll" style="margin-top:12px">
+      <table>
+        <tr><th>Feature</th><th>What it does</th><th>Needs</th></tr>
+        <tr><td>Week ahead</td><td>Once a week: next week's events, clashes and unassigned tasks</td><td class="file">Calendar</td></tr>
+        <tr><td>Email scan</td><td>Adds bills and renewals from new email, suggests events to add</td><td class="file">Gmail</td></tr>
+        <tr><td>Leave-now pings</td><td>"Leave in 5 minutes" before events with an address</td><td class="file">Calendar</td></tr>
+        <tr><td>Family group</td><td>Listens in a WhatsApp group, only when called by name</td><td class="file"></td></tr>
+        <tr><td>Group members</td><td>Others in that group can call it too, never with email</td><td class="file">Family group</td></tr>
+        <tr><td>Vouchers</td><td>Logs store vouchers from photos and sends them back at the till</td><td class="file"></td></tr>
+        <tr><td>School</td><td>Kids' exams and homework, added to the shared calendar</td><td class="file">Kids' names</td></tr>
+        <tr><td>Deliveries</td><td>Packages, pickup points and codes</td><td class="file"></td></tr>
+      </table>
+    </div>
+    <p style="margin-top:12px">Three ways to switch them, each working within a minute:</p>
+    <ul class="plain">
+      <li><b>Settings page:</b> open <b>127.0.0.1:8787</b> in a browser on the assistant's computer.</li>
+      <li><b>WhatsApp:</b> an owner asks "which features are on?" or "turn off the week ahead".</li>
+      <li><b>Claude:</b> say which ones you want during setup, or later in the consuella folder.</li>
+    </ul>
+  </div>
 
   <p class="pm-mono">Make it yours</p>
   <div class="card">

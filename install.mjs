@@ -219,6 +219,7 @@ installService(claudeBin);
 
 console.log(`
 ✅ Done. Send the spare number a WhatsApp message, e.g. "What's on this week?"
+   Settings:          http://127.0.0.1:${cfg.httpPort}/  (switch features on and off)
    Logs:              ${LOG}
    Preview the brief: node sweep.mjs --dry-run
    Send it now:       node sweep.mjs --force`);

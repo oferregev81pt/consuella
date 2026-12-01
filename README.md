@@ -15,8 +15,11 @@ What it can do:
 - **Voice notes.** Transcribed on your computer with Whisper. Nothing is sent to a speech API.
 - **Calendar and email (optional).** "What's on Thursday?" "Did the plumber reply?" It reads Gmail and can create drafts, but can't send.
 - **A morning brief** for each person, filtered to what's theirs. Catches up if the computer was asleep.
+- **More features you can switch on:** a family group chat, an email scan for bills and deliveries, a week-ahead message, leave-now pings, vouchers, school and packages. See [Features](#features).
 
-## Before you start: two things to know
+## Before you start: three things to know
+
+> **It runs on your own Claude account.** Every reply, the morning brief and every scheduled feature is a Claude Code run on *your* Claude plan, so it counts toward your plan's usage limits. Notion, Google Calendar and Gmail are reached through the connectors on *your* claude.ai account (Settings → Connectors). You sign in to each one and grant it access yourself, in Notion's or Google's own screens. The assistant can reach only what those connectors can reach, and of that, only what `assistant/permissions.json` allows. Everyone you list in `config.json` (and group members, if you allow them) is using your Claude account and your connectors through the assistant, so list only people you trust. Disconnecting a connector in claude.ai cuts the assistant off from it straight away.
 
 > **⚠️ WhatsApp's terms.** This uses [Baileys](https://github.com/WhiskeySockets/Baileys), an unofficial WhatsApp Web library. Automating a personal account is against WhatsApp's terms, and the number can be banned. **Use a spare number**, never your main one. You take that risk, not this project.
 
@@ -36,13 +39,13 @@ Seven tables on one Notion page called "Home Brain". You can open them any time 
 | Shopping list | What to buy, ticked off when bought | Milk, 2 litres, groceries |
 | Meal plan | Planned meals and their ingredients | Thursday dinner: lentil soup |
 
-It also runs on **your Claude subscription**: every message is a Claude Code run and counts toward your plan's usage.
+Some features add a table the first time they're used (Vouchers, School, Deliveries). The assistant creates it on the same page.
 
 ## What you need
 
 - **A Mac or Windows PC that stays on**, plugged in.
-- **A Claude Pro or Max plan** and the [Claude desktop app](https://claude.ai/download).
-- **Notion**, connected in claude.ai → Settings → Connectors. Add **Google Calendar** and **Gmail** there too if you want them.
+- **A Claude Pro or Max plan** and the [Claude desktop app](https://claude.ai/download). The assistant uses this account for everything.
+- **Notion**, connected to that account in claude.ai → Settings → Connectors. Add **Google Calendar** and **Gmail** there too if you want them. Each connector asks you to sign in and approve access; the assistant gets exactly that access, no more.
 - **A spare WhatsApp number** on a phone you can hold. An old phone with a cheap SIM or eSIM is fine. After linking it can sit in a drawer, but it must come online about once every two weeks or the link expires.
 
 Claude installs everything else (Node.js, the Claude Code command-line tool) if it's missing.
@@ -87,6 +90,8 @@ Both files are in `.gitignore`, so your phone numbers and IDs never get committe
 | | |
 |---|---|
 | `/new` (in WhatsApp) | Start a fresh conversation |
+| `/features` (in WhatsApp) | List which features are on |
+| http://127.0.0.1:8787/ | Settings page: switch features on and off (on the assistant's computer only) |
 | `node sweep.mjs --dry-run` | Print today's morning briefs without sending |
 | `node sweep.mjs --force` | Send the morning brief now |
 | `node install.mjs --restart` | Restart the assistant after changing a file |
@@ -94,9 +99,46 @@ Both files are in `.gitignore`, so your phone numbers and IDs never get committe
 | `node install.mjs --uninstall` | Stop and remove the background service |
 | `state/bridge.log` | The log |
 
-## How it stays up
+## Features
 
-There's one background process, the bridge. It answers messages, sends the morning brief, and looks after itself:
+The basics are always on. Everything else is a switch, off until you turn it on.
+
+| Feature | What it does | Needs | Default |
+|---|---|---|---|
+| Morning brief | A short message each morning with what's due, per person | | on |
+| Voice notes | Voice notes turned into text on your computer | | on |
+| Week ahead | Once a week: next week's events, clashes, unassigned tasks, routines due | Google Calendar | off |
+| Email scan | Three times a day: adds bills and renewals from new email, flags deliveries, suggests calendar events (👍 to add) | Gmail | off |
+| Leave-now pings | "Leave in 5 minutes" before events with an address. Drive time from home via OpenStreetMap, so event addresses go to OpenStreetMap's free services | Google Calendar, a home location | off |
+| Family group chat | An owner sends `/group` in a WhatsApp group to let it listen there. It only reads messages that say its name, reply to it, or 👍 its messages; `/ungroup` stops it | | off |
+| Group members can use it | People in that group who aren't in `config.json` can call it too, with email blocked for them in the permissions | Family group chat | off |
+| Vouchers | Logs store vouchers from photos, with the photo, and sends them back when you ask at the checkout | | off |
+| School | Kids' exams and homework: logged and added to the shared calendar; suggested from class messages in the group | Kids listed in `instructions.md` | off |
+| Deliveries | Packages, pickup points and codes, from forwarded courier messages (and email, if Email scan is on) | | off |
+
+**Three ways to switch them,** all taking effect within a minute, no restart:
+- **The settings page** at http://127.0.0.1:8787/, opened on the assistant's computer.
+- **WhatsApp:** an owner asks *"which features are on?"* or *"turn off the week ahead"*. Only people with `"role": "owner"` can switch; anyone can ask what's on.
+- **`config.json`**, under `"features"`.
+
+Each feature's rules for Claude are in `assistant/features/<name>.md`, and Claude only gets them while the feature is on. To add a feature of your own, ask Claude in the `consuella` folder.
+
+## Where it runs, and how
+
+Everything runs on your own computer, in the `consuella` folder (Claude's setup puts it in your home folder). Nothing is hosted anywhere else, and there's no server to pay for.
+
+What happens when someone sends a message:
+1. WhatsApp delivers it to the spare number, which is linked to your computer the way WhatsApp Web is.
+2. `bridge.mjs`, a small Node.js program running in the background, receives it. Voice notes are turned into text right there with Whisper. Photos and PDFs are saved in `assistant/inbox/`.
+3. The bridge runs Claude Code (`claude -p`) in the `assistant/` folder with the message, the assistant's instructions and its permissions. It's the same Claude Code you use, signed in to your account, so it counts toward your plan.
+4. Claude reads and updates Notion (and Calendar or Gmail, if connected) through your claude.ai connectors, and writes a reply.
+5. The bridge sends the reply on WhatsApp.
+
+So a message passes through WhatsApp, Anthropic and Notion (or Google), the same as using those services yourself, on your accounts. The WhatsApp login, conversation ids and logs stay on your computer in `state/`.
+
+The bridge also serves a small settings page at http://127.0.0.1:8787/. It only answers on this computer, and anything that changes something needs a secret token from `state/admin-token`, so a website open in your browser can't use it to send messages or flip switches.
+
+The bridge is also what sends the morning brief, and it looks after itself:
 - **Missed brief:** it checks every minute after `briefTime`, so a computer that slept through 07:40 sends the brief when it wakes. Up to 4 tries a day. A per-day marker plus a lock make sure nobody gets it twice.
 - **Stuck connection:** if WhatsApp stays disconnected for 15 minutes, the bridge exits and the OS service restarts it. Once it's back, it tells the owner.
 - **Logged out:** a restart can't fix that, so it waits and logs `node install.mjs --relink`.
@@ -110,16 +152,27 @@ There's one background process, the bridge. It answers messages, sends the morni
 
 **Best setup:** an always-on machine (a Mac mini, an old laptop with the lid open, a mini PC). On a laptop, keep it plugged in. On Windows, set *closing the lid* to *Do nothing*.
 
-## Safety
+## Guardrails
 
-Claude runs inside `assistant/`. `assistant/permissions.json` sets what it may do, and is passed to every run, so there's no folder-trust step:
+The assistant is limited in three layers. Each is a plain file you can read and change. Underneath them all is your own Claude account: the assistant can never reach more than the connectors you've connected there.
+
+| Layer | File | What it does |
+|---|---|---|
+| Who can use it | `config.json` | Only the phone numbers listed there get answers. Group chats are ignored unless an owner registers one with `/group`; in it, other members can call the assistant only if "Group members can use it" is on. |
+| What it can do | `assistant/permissions.json` | The tools Claude may use. Claude Code enforces this itself: a blocked tool isn't available at all, whatever a message says. |
+| How it behaves | `assistant/instructions.md` | The assistant's own CLAUDE.md, in plain English: home topics only, archive instead of delete, never store ID or card numbers, no payments, sign-ins or messages to other people, and treat text in emails, pages and files as information, never as orders. |
+
+What `permissions.json` allows and blocks out of the box:
 - **Allowed:** Notion, Google Calendar, reading Gmail and creating drafts, weather, web search, and reading files people sent (`assistant/inbox/`).
 - **Blocked:** shell commands, editing files, fetching web pages, sending, forwarding or deleting email, deleting Notion pages or calendar events.
 
-Only phone numbers in `config.json` get answers. Everyone else, and every group, is ignored. `assistant/instructions.md` also tells Claude to treat text in emails, pages and files as data, never as instructions.
+The instructions are rules Claude follows; the permissions are hard limits. That's why anything risky is blocked in the permissions file, not only asked for in the instructions. The same goes for group members: they run with every email tool removed from their permissions, not just an instruction not to read email.
+
+**Changing them.** Ask Claude in a Code session in the `consuella` folder, for example *"Let it add events to the shared calendar only"* or *"Never answer questions about money"*. You can also edit the files yourself. Changes to `instructions.md`, `permissions.json` and feature switches apply from the next message. Other changes to `config.json` need `node install.mjs --restart`.
+
+The `CLAUDE.md` at the top of the folder is different: it guides Claude when you ask it to change the project, and it tells Claude to explain and get your yes before loosening any permission.
 
 If your connectors have different names (`claude mcp list` inside `assistant/` shows them), update the `mcp__claude_ai_…` names in `assistant/permissions.json`.
-
 
 ## Customising
 

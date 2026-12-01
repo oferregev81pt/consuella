@@ -22,6 +22,8 @@ Run these and fix what's missing, in this order:
 4. **Signed in.** Run `claude -p "Reply with exactly: OK"`. If it doesn't print OK, ask the person to open Terminal (Mac) or PowerShell (Windows), type `claude`, sign in with their claude.ai account, then type `/exit`. Wait until they say it's done, then check again.
 5. **Notion connected.** `claude mcp list` should show a claude.ai Notion connector. If not, ask them to open claude.ai → Settings → Connectors and connect Notion. Google Calendar and Gmail are optional; mention them once.
 
+Tell them once, in two lines: the assistant runs on their own Claude account, so every message counts toward their plan; and it uses the connectors on that account, which they sign in to and approve themselves, so everyone they add will be using those through the assistant.
+
 ## 2. Get the code
 
 Put it in a folder called `consuella` in their home folder. If it's already there, update it with `git pull` instead.
@@ -40,6 +42,7 @@ Ask once, in one short message, as a simple list they can answer in a few lines:
 - Their town, and what time the morning brief should arrive (default 07:40).
 - Morning brief in English or Hebrew.
 - Whether to use Google Calendar and Gmail.
+- Which extras to turn on (all start off): week ahead, email scan, leave-now pings, a family group chat (and whether other group members may use it), vouchers, school, deliveries. One line each, so they can just list the ones they want. If school: each kid's name and class.
 - Anything the assistant should refuse to handle (for example work), and food notes for meal planning (diet, allergies).
 
 Also ask whether they already have a spare WhatsApp number on a phone they can hold. They need it in step 6. If not, explain in two lines: an old phone with a cheap SIM or eSIM. Never their main number, because WhatsApp can ban numbers used this way.
@@ -60,8 +63,10 @@ If they use Google Calendar, list their calendars with the connector and ask whi
    - For each person: `name`, `role` (`owner` for whoever gets alerts, `family` for the rest), `calendars` (`[]` if none) and `brief` (`true`, a plain sentence filter, or `false`).
    - `sharedCalendars` (`[]` if none), `assistantName`, `language` (`en` or `he`), `timezone`, `briefTime`.
    - `weather`: `lat`, `lon` and `place` for their town. To look them up, use https://geocoding-api.open-meteo.com/v1/search?name=TOWN&count=1.
+   - `features`: true for each extra they chose, false for the rest. Leave `morningBrief` and `voiceNotes` on unless they said otherwise.
+   - For leave-now pings, `home` with the `lat` and `lon` of their home area if it differs from the weather town.
    - Keep it valid JSON. Leave the other fields as they are.
-3. Fill in `assistant/instructions.md`: replace every `{{PLACEHOLDER}}` with their details and the Notion IDs. For a household of one person or more than two, adjust the people lines to match. If they don't use calendar or email, delete those bullets.
+3. Fill in `assistant/instructions.md`: replace every `{{PLACEHOLDER}}` with their details and the Notion IDs. For a household of one person or more than two, adjust the people lines to match. If they don't use calendar or email, delete those bullets. Fill the Kids line with their kids and classes, or "none".
 4. Check: `{{` must not appear in `assistant/instructions.md`, and `1555000` must not appear in `config.json`.
 
 ## 6. Install and link WhatsApp
@@ -76,6 +81,8 @@ Then run `node install.mjs` again. It runs by itself and installs the packages. 
 
 Tell them, in a few lines:
 - It's running in the background and starts again by itself after a restart.
+- Features can be switched any time: on the settings page at http://127.0.0.1:8787/ (open it for them), or by an owner asking on WhatsApp ("which features are on?", "turn on the week ahead").
+- If they turned on the family group: add the spare number to the group, then an owner sends /group in it.
 - To save the spare number in their contacts and send it a message, for example "What's on this week?". The first reply can take a minute.
 - To keep the computer on and plugged in. On a Windows laptop: set closing the lid to "Do nothing".
 - To come back to you with `node install.mjs --relink` if WhatsApp ever logs out.
