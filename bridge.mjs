@@ -25,6 +25,7 @@ import {
   loadConfig, owners, findPhone, zonedNow, hhmmToMins, STATE_DIR, INBOX_DIR,
 } from './lib/config.mjs';
 import { runClaude } from './lib/claude.mjs';
+import { writeQrPage, openQrPage, QR_PAGE } from './lib/qr.mjs';
 import { keepAwake } from './lib/platform.mjs';
 import { t } from './lib/i18n.mjs';
 import { runSweep, sentMarker } from './sweep.mjs';
@@ -109,6 +110,7 @@ let ready = false;
 let readySince = null;
 let offlineSince = Date.now();
 let loggedOut = false;
+let qrShown = false;
 
 async function start() {
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
@@ -128,13 +130,19 @@ async function start() {
         log.error('Not linked to WhatsApp. Run: node install.mjs --relink');
         return;
       }
-      console.log('\nScan this QR from the SPARE phone: WhatsApp → Settings → Linked devices → Link a device\n');
+      writeQrPage(qr);
+      if (!qrShown) { qrShown = true; openQrPage(); }
+      console.log(`\nScan this QR from the SPARE phone: WhatsApp → Settings → Linked devices → Link a device`);
+      console.log(`(It's also open in your browser: ${QR_PAGE})\n`);
       qrcode.generate(qr, { small: true });
     }
     if (connection === 'open') {
       ready = true; readySince = new Date().toISOString(); loggedOut = false;
       log.info('WhatsApp connected');
-      if (PAIR_ONLY) { console.log('\n✅ Linked! Finishing setup…'); setTimeout(() => process.exit(0), 3000); return; }
+      if (PAIR_ONLY) {
+        try { writeQrPage(null); } catch { /* page is only a convenience */ }
+        console.log('\n✅ Linked! Finishing setup…'); setTimeout(() => process.exit(0), 3000); return;
+      }
       announceRestart();
     }
     if (connection === 'close') {

@@ -7,9 +7,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import readline from 'node:readline/promises';
 import { spawn, spawnSync } from 'node:child_process';
 import { ROOT, ASSISTANT_DIR, STATE_DIR, CONFIG_FILE, loadConfig, owners, saveConfigField } from './lib/config.mjs';
+import { runClaude, INSTRUCTIONS_FILE } from './lib/claude.mjs';
 
 const IS_MAC = process.platform === 'darwin';
 const IS_WIN = process.platform === 'win32';
@@ -126,12 +126,9 @@ function startService() {
 }
 
 async function pair() {
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  console.log('\n📱 Now link the spare WhatsApp number. A QR code will appear.');
+  console.log('\n📱 Now link the spare WhatsApp number. A QR code opens in your browser (and prints below).');
   console.log('   On the SPARE phone: WhatsApp → Settings → Linked devices → Link a device → scan.');
   console.log('   Setup continues by itself once it is linked.');
-  await rl.question('Press Enter to show the QR… ');
-  rl.close();
   const r = spawnSync(process.execPath, [path.join(ROOT, 'bridge.mjs'), '--pair'], { stdio: 'inherit', cwd: ROOT });
   if (r.status !== 0) die('Linking did not finish. Run: node install.mjs --relink');
 }
@@ -171,23 +168,22 @@ if (!fs.existsSync(CONFIG_FILE)) {
   console.log('✏️  Created config.json.');
   firstRun = true;
 }
-const claudeMd = path.join(ASSISTANT_DIR, 'CLAUDE.md');
-if (!fs.existsSync(claudeMd)) {
-  fs.copyFileSync(path.join(ASSISTANT_DIR, 'CLAUDE.example.md'), claudeMd);
-  console.log('✏️  Created assistant/CLAUDE.md.');
+if (!fs.existsSync(INSTRUCTIONS_FILE)) {
+  fs.copyFileSync(path.join(ASSISTANT_DIR, 'instructions.example.md'), INSTRUCTIONS_FILE);
+  console.log('✏️  Created assistant/instructions.md.');
   firstRun = true;
 }
 if (firstRun) {
   console.log('\nEdit these two files, then run `node install.mjs` again:');
-  console.log('  config.json          people (phone numbers), time zone, language, weather location');
-  console.log('  assistant/CLAUDE.md  your household, Notion databases and calendars (see docs/notion-setup.md)');
+  console.log('  config.json                people (phone numbers), time zone, language, weather location');
+  console.log('  assistant/instructions.md  your household, Notion databases and calendars (see docs/notion-setup.md)');
   process.exit(0);
 }
 
 const cfg = loadConfig();
 if (Object.keys(cfg.people).some((p) => p.startsWith('1555000'))) die('config.json still has the example phone numbers. Edit it first.');
 if (!owners(cfg).length) die('config.json needs at least one person with "role": "owner" (they get system alerts).');
-if (fs.readFileSync(claudeMd, 'utf8').includes('{{')) die('assistant/CLAUDE.md still has {{placeholders}}. Fill them in first.');
+if (fs.readFileSync(INSTRUCTIONS_FILE, 'utf8').includes('{{')) die('assistant/instructions.md still has {{placeholders}}. Fill them in first.');
 try { new Intl.DateTimeFormat('en', { timeZone: cfg.timezone }); } catch { die(`Unknown time zone in config.json: ${cfg.timezone}`); }
 
 console.log('📦 Installing packages…');
@@ -198,25 +194,15 @@ saveConfigField('claudeBin', claudeBin);
 console.log('\n🔌 Connectors Claude Code can see (Notion, and Google Calendar/Gmail if you use them, should be listed):');
 run(IS_WIN ? `"${claudeBin}"` : claudeBin, ['mcp', 'list'], { cwd: ASSISTANT_DIR, shell: IS_WIN });
 
-// Claude Code ignores assistant/.claude/settings.json allow rules (Notion, Calendar, weather…)
-// until the folder has been trusted once in an interactive session.
-const isTrusted = () => {
-  try {
-    const g = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude.json'), 'utf8'));
-    const p = g.projects || {};
-    const key = Object.keys(p).find((k) => path.resolve(k).toLowerCase() === ASSISTANT_DIR.toLowerCase());
-    return !!(key && p[key].hasTrustDialogAccepted);
-  } catch { return false; }
-};
-if (!isTrusted()) {
-  console.log('\n🔐 Claude Code needs you to trust the assistant/ folder once, or it will block every tool.');
-  console.log('   Claude Code opens next: accept "Yes, I trust this folder", then type /exit.');
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  await rl.question('Press Enter to open it… ');
-  rl.close();
-  run(IS_WIN ? `"${claudeBin}"` : claudeBin, [], { cwd: ASSISTANT_DIR, shell: IS_WIN });
-  if (!isTrusted()) console.warn('⚠️  The folder still isn\'t trusted. Run `claude` inside assistant/ and accept the prompt before using the assistant.');
+// One real run, exactly as the bridge does it: proves Claude Code is signed in and the
+// assistant's files load.
+console.log('\n🧪 Checking Claude Code can answer as the assistant…');
+const probe = await runClaude(loadConfig(), 'Setup check. Reply with exactly: OK', { json: false, timeoutSec: 120 });
+if (probe.code !== 0 || !/OK/.test(probe.out)) {
+  console.error(probe.err.slice(-800) || probe.out.slice(-800));
+  die('Claude Code could not answer. Open a terminal, run `claude`, sign in with your claude.ai account, type /exit, then run this again.');
 }
+console.log('   OK');
 
 if (!isLinked()) await pair();
 else console.log('\n📱 WhatsApp is already linked. (To link again: node install.mjs --relink)');

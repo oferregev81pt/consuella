@@ -1,5 +1,5 @@
 // Weather as an MCP tool for the assistant: get_weather(days).
-// Registered in assistant/.mcp.json. Location comes from config.json → "weather".
+// Registered in assistant/mcp.json. Location comes from config.json → "weather".
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';

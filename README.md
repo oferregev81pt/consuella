@@ -26,13 +26,30 @@ It also runs on **your Claude subscription**: every message is a Claude Code run
 
 ## What you need
 
-1. **A spare WhatsApp number.** An old SIM or a cheap eSIM in an old phone (or WhatsApp Business on a second SIM). After linking, the phone can sit in a drawer, but it must come online about once every two weeks or the link expires.
-2. **A Mac or Windows PC that stays on**, with [Node.js](https://nodejs.org) 20 or newer.
-3. **Claude Code**, signed in to your claude.ai account (run `claude` once). In claude.ai → Settings → Connectors, connect **Notion**, plus **Google Calendar** and **Gmail** if you want them. Claude Code uses the same connectors.
+- **A Mac or Windows PC that stays on**, plugged in.
+- **A Claude Pro or Max plan** and the [Claude desktop app](https://claude.ai/download).
+- **Notion**, connected in claude.ai → Settings → Connectors. Add **Google Calendar** and **Gmail** there too if you want them.
+- **A spare WhatsApp number** on a phone you can hold. An old phone with a cheap SIM or eSIM is fine. After linking it can sit in a drawer, but it must come online about once every two weeks or the link expires.
+
+Claude installs everything else (Node.js, the Claude Code command-line tool) if it's missing.
 
 ## Install
 
-**Step-by-step guide:** [docs/setup.html](docs/setup.html) lists every prerequisite and walks through setup with copyable commands. Download it and open it in a browser; GitHub shows HTML files as source code.
+**Step-by-step page:** [docs/setup.html](docs/setup.html). Download it and open it in a browser; GitHub shows HTML files as source code.
+
+1. Open the Claude desktop app, go to the **Code** tab and start a session in your home folder.
+2. Paste this:
+
+   ```text
+   Set up Consuella for me. Get it from https://github.com/oferregev81pt/consuella into a folder
+   called consuella in my home folder, then follow docs/claude-setup.md in it.
+   ```
+
+3. Answer Claude's questions, and scan the QR code from the **spare** phone when it opens in your browser (WhatsApp → Settings → Linked devices → Link a device).
+
+Claude checks your computer, builds the Notion databases, writes your settings and starts the assistant in the background. Then save the spare number in your contacts and message it: *What's on this week?*
+
+### Installing by hand
 
 ```bash
 git clone https://github.com/oferregev81pt/consuella.git
@@ -45,62 +62,11 @@ The first run creates two files for you to fill in:
 | File | What goes in it |
 |---|---|
 | `config.json` | The people allowed to talk to it (phone numbers), whose morning brief gets what, time zone, language (`en` or `he`), weather location, calendar IDs |
-| `assistant/CLAUDE.md` | Your household's instructions: names, Notion database IDs, calendars. Replace every `{{PLACEHOLDER}}`. |
+| `assistant/instructions.md` | Your household's instructions: names, Notion database IDs ([docs/notion-setup.md](docs/notion-setup.md)), calendars. Replace every `{{PLACEHOLDER}}`. |
 
-Then run `node install.mjs` again. It installs packages, opens Claude Code once in `assistant/` so you can trust that folder (without this, Claude Code ignores the assistant's permission rules and blocks every tool), shows a QR code (scan it from the **spare** phone: WhatsApp → Settings → Linked devices → Link a device), and starts the background service.
-
-Save the spare number in your contacts. Then message it: *What's on this week?*
+Then run `node install.mjs` again. It installs packages, checks Claude Code can answer, opens a QR code in your browser for the spare phone, and starts the background service. You need Node.js 20+ and the `claude` command, signed in.
 
 Both files are in `.gitignore`, so your phone numbers and IDs never get committed.
-
-## Set it up with Claude Code
-
-Claude Code can do most of the setup for you. It interviews you, builds the Notion databases and fills in both settings files. You still need the prerequisites above, and you do the last step (trusting the folder and scanning the QR code) yourself.
-
-Open a terminal in the `consuella` folder, run `claude`, and paste this:
-
-```text
-Help me set up Consuella, the WhatsApp household assistant in this folder. Read README.md,
-docs/notion-setup.md, config.example.json and assistant/CLAUDE.example.md first. Then work
-through these steps one at a time, and tell me what you're doing as you go.
-
-1. Check prerequisites. Run `node -v` (needs v20 or newer) and `claude mcp list`. Notion must
-   be connected; Google Calendar and Gmail are optional. If something is missing, tell me
-   exactly how to fix it and stop until I confirm it's done.
-
-2. Ask me, in one short message, for:
-   - the assistant's name (default Consuella) and the household's name
-   - each person: name, WhatsApp number with country code, Notion email, whether they get a
-     morning brief and what it should include, and who is the owner (gets system alerts)
-   - time zone, town (for weather), morning brief time, and language for the brief (en or he)
-   - whether to use Google Calendar and Gmail
-   - topics the assistant should refuse, and food notes for meal planning
-   Wait for my answers. Don't guess personal details.
-
-3. Notion. Ask whether I already have the seven "Home Brain" databases. If not, create them
-   with the Notion connector exactly as docs/notion-setup.md describes, using our names in the
-   select options. Then get each database's data source ID (collection://...).
-
-4. Calendars. If I use Google Calendar, list my calendars with the connector and ask which are
-   shared and which belong to each person.
-
-5. Run `node install.mjs` once. On the first run it only creates config.json and
-   assistant/CLAUDE.md, then stops.
-
-6. Fill in config.json: phone numbers as digits only (no +, no spaces), roles, briefs,
-   calendars, time zone, brief time, language, and the town's lat/lon/place for weather.
-   Keep it valid JSON.
-
-7. Fill in assistant/CLAUDE.md: replace every {{PLACEHOLDER}} with my details and the Notion
-   IDs. If I don't use calendar or email, delete those bullets. Then search both files for
-   "{{" and "1555000" and confirm none are left.
-
-8. Show me a short summary of what you set up. Then tell me to exit Claude Code and run
-   `node install.mjs` again in my own terminal. It opens Claude Code once to trust the
-   assistant/ folder (I accept, then /exit) and shows a QR code to scan from the spare phone.
-
-Don't run `node install.mjs` a second time yourself, and don't edit any other files.
-```
 
 ## Everyday commands
 
@@ -131,22 +97,21 @@ There's one background process, the bridge. It answers messages, sends the morni
 
 ## Safety
 
-Claude runs inside `assistant/`, whose `.claude/settings.json` sets what it may do:
+Claude runs inside `assistant/`. `assistant/permissions.json` sets what it may do, and is passed to every run, so there's no folder-trust step:
 - **Allowed:** Notion, Google Calendar, reading Gmail and creating drafts, weather, web search, and reading files people sent (`assistant/inbox/`).
 - **Blocked:** shell commands, editing files, fetching web pages, sending, forwarding or deleting email, deleting Notion pages or calendar events.
 
-Only phone numbers in `config.json` get answers. Everyone else, and every group, is ignored. `CLAUDE.md` also tells Claude to treat text in emails, pages and files as data, never as instructions.
+Only phone numbers in `config.json` get answers. Everyone else, and every group, is ignored. `assistant/instructions.md` also tells Claude to treat text in emails, pages and files as data, never as instructions.
 
-If your connectors have different names (`claude mcp list` inside `assistant/` shows them), update the `mcp__claude_ai_…` names in `assistant/.claude/settings.json`.
+If your connectors have different names (`claude mcp list` inside `assistant/` shows them), update the `mcp__claude_ai_…` names in `assistant/permissions.json`.
 
-The rules sit in `assistant/`, not in the repo root, so opening Claude Code in the root to work on the code isn't locked down too.
 
 ## Customising
 
 - **Language:** `"language": "he"` switches the brief layout and built-in replies to Hebrew. To add a language, copy the `en` block in `lib/i18n.mjs`. Claude replies in whatever language each message is in.
 - **Who gets what in the brief:** each person's `brief` in `config.json` is a plain sentence, e.g. *"Only items assigned to Sam, plus family calendar events."* Set it to `false` for no brief.
 - **What the brief checks:** `buildPrompt` in `sweep.mjs`.
-- **Behaviour:** `assistant/CLAUDE.md`. It's plain English, so edit it freely.
+- **Behaviour:** `assistant/instructions.md`. It's plain English, so edit it freely.
 - **Model:** `"model": "sonnet"` (or any Claude Code model name) in `config.json`. Empty means Claude Code's default.
 
 ## Troubleshooting
@@ -154,7 +119,7 @@ The rules sit in `assistant/`, not in the repo root, so opening Claude Code in t
 | Problem | Fix |
 |---|---|
 | No replies | Check `state/bridge.log`. "Logged out" or "Not linked" → `node install.mjs --relink`. Is your number in `config.json`, digits only with country code? |
-| Replies say permission was denied | Run `claude` inside `assistant/` once and accept the trust prompt. |
+| Replies say permission was denied | Your connector names may differ: compare `claude mcp list` with `assistant/permissions.json`. |
 | Replies say "something went wrong" | Run `claude` inside `assistant/` to check you're signed in, and `claude mcp list` to check the connectors. |
 | No morning brief | `node sweep.mjs --dry-run` shows what it would send. If it prints `NOTHING`, there was nothing due. |
 | Brief went out twice / not at all today | Check for a `state/sent-YYYY-MM-DD` file. Delete it to allow another send today. |

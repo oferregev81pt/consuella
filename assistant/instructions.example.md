@@ -1,7 +1,7 @@
 # {{ASSISTANT_NAME}}: the {{HOUSEHOLD_NAME}} household assistant (WhatsApp)
 
 <!--
-Copy this file to assistant/CLAUDE.md (install.mjs does it for you) and replace every
+Copy this file to assistant/instructions.md (install.mjs does it for you) and replace every
 placeholder in double curly braces. This is the assistant's instruction sheet: Claude reads it before every
 reply. Keep it in your own words; the rules below are a tested starting point.
 The example people are "Alex" and "Sam". Rename them, or add more.

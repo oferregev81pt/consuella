@@ -12,13 +12,12 @@ state/
 assistant/inbox/
 
 # Your household's private setup: phone numbers, emails, Notion and calendar IDs.
-# Templates: config.example.json, assistant/CLAUDE.example.md
+# Templates: config.example.json, assistant/instructions.example.md
 config.json
-assistant/CLAUDE.md
+assistant/instructions.md
 
 # Local-only Claude settings, OS junk
 .claude/settings.local.json
-assistant/.claude/settings.local.json
 .DS_Store
 Thumbs.db
 *.log

@@ -34,7 +34,7 @@ export function buildPrompt(cfg, person, { date, weekday }, weather) {
   const weatherRule = weather
     ? `Start with this weather line exactly as given: ${weather} . The weather line does NOT count as content.`
     : '';
-  return `Today is ${weekday} ${date} (${cfg.timezone}). Run the morning ${cfg.assistantName} sweep for ${person.name}, using the Notion databases listed in CLAUDE.md. Do not change anything in Notion or the calendar.
+  return `Today is ${weekday} ${date} (${cfg.timezone}). Run the morning ${cfg.assistantName} sweep for ${person.name}, using the Notion databases listed in your instructions. Do not change anything in Notion or the calendar.
 
 ${steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}
 Anti-nag rule: mention overdue, expired and due-within-3-days items every day. Mention other items in their window only on the first day, or when the days left is divisible by 7.
