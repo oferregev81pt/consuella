@@ -1,0 +1,24 @@
+# Dependencies (reinstall with: npm install)
+node_modules/
+
+# Runtime state, NEVER commit:
+#   state/auth      = WhatsApp login (anyone with it can use the linked number)
+#   state/sessions  = Claude conversation ids
+#   state/models    = Whisper model cache (re-downloads automatically)
+#   logs, locks, daily sent markers, the Windows launcher
+state/
+
+# Files people sent the assistant (receipts, warranty photos, voice notes)
+assistant/inbox/
+
+# Your household's private setup: phone numbers, emails, Notion and calendar IDs.
+# Templates: config.example.json, assistant/CLAUDE.example.md
+config.json
+assistant/CLAUDE.md
+
+# Local-only Claude settings, OS junk
+.claude/settings.local.json
+assistant/.claude/settings.local.json
+.DS_Store
+Thumbs.db
+*.log

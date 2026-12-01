@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "weather": { "command": "node", "args": ["../weather-mcp.mjs"] }
+  }
+}

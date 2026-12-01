@@ -1,0 +1,26 @@
+{
+  "name": "consuella",
+  "version": "0.1.0",
+  "description": "A household assistant on WhatsApp, powered by Claude Code and your Notion. Runs on your own Mac or Windows PC.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "setup": "node install.mjs",
+    "start": "node bridge.mjs",
+    "brief": "node sweep.mjs --dry-run",
+    "relink": "node install.mjs --relink",
+    "uninstall-service": "node install.mjs --uninstall"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@whiskeysockets/baileys": "7.0.0-rc14",
+    "@xenova/transformers": "^2.17.2",
+    "ffmpeg-static": "^5.3.0",
+    "link-preview-js": "^3.2.0",
+    "pino": "^9.0.0",
+    "qrcode-terminal": "^0.12.0",
+    "zod": "^3.25.76"
+  }
+}
