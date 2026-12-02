@@ -37,6 +37,7 @@ import { t } from './lib/i18n.mjs';
 import { runSweep, sentMarker } from './sweep.mjs';
 import { emailScan, weekAhead, todayEvents } from './lib/jobs.mjs';
 import { leaveTick } from './lib/leave.mjs';
+import { addReminder, cancelReminder, pending, describe, reminderTick } from './lib/reminders.mjs';
 
 const cfg = loadConfig();
 const L = t(cfg.language);
@@ -92,7 +93,11 @@ function contextOf(msg = {}) {
   return msg.documentWithCaptionMessage?.message?.documentMessage?.contextInfo || null;
 }
 
-const today = () => { const { date, weekday } = zonedNow(cfg.timezone); return `${weekday} ${date}, ${cfg.timezone}`; };
+const today = () => {
+  const { date, weekday, mins } = zonedNow(cfg.timezone);
+  const hhmm = `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+  return `${weekday} ${date}, time ${hhmm}, ${cfg.timezone}`;
+};
 
 /** Ask Claude, resuming the conversation stored under `key`. Returns the reply text. */
 async function askClaude(key, prompt, { member = false } = {}) {
@@ -171,6 +176,8 @@ async function pushTo(phone, text) {
 //   [[photo: inbox/<file>]]                    send that photo (only files inside assistant/inbox)
 //   [[notion-photo: <page> | inbox/<file>]]    upload that photo into a Notion page (vouchers)
 //   [[feature: <key> on|off]]                  switch a feature (only when an owner asked)
+//   [[reminder: <date> <HH:MM> | <who> | <text> | <repeat>]]   set a reminder (feature "reminders")
+//   [[reminder-cancel: <id>]]                  cancel one
 const inInbox = (p) => {
   const f = path.resolve(ASSISTANT_DIR, String(p).trim());
   return f.startsWith(INBOX_DIR + path.sep) && /\.(jpe?g|png|webp)$/i.test(f) && fs.existsSync(f) ? f : null;
@@ -189,7 +196,11 @@ function notionPhoto(page, p) {
 async function sendReply(jid, reply, person, opts = {}) {
   const photos = [];
   const switches = [];
+  const reminders = [];
+  const cancels = [];
   const text = String(reply)
+    .replace(/\[\[reminder:\s*([^\]]+?)\s*\]\]/gi, (_, body) => { reminders.push(body.split('|').map((x) => x.trim())); return ''; })
+    .replace(/\[\[reminder-cancel:\s*#?(\d+)\s*\]\]/gi, (_, id) => { cancels.push(id); return ''; })
     .replace(/\[\[notion-photo:\s*([^|\]]+?)\s*\|\s*([^\]]+?)\s*\]\]/g, (_, page, p) => { if (isOn('vouchers')) notionPhoto(page, p); return ''; })
     .replace(/\[\[photo:\s*([^\]]+?)\s*\]\]/g, (_, p) => { photos.push(p); return ''; })
     .replace(/\[\[feature:\s*(\w+)\s+(on|off)\s*\]\]/gi, (_, key, v) => { switches.push([key, v.toLowerCase() === 'on']); return ''; })
@@ -207,6 +218,48 @@ async function sendReply(jid, reply, person, opts = {}) {
     log.info({ key, on, by: person.name }, 'feature switched on WhatsApp');
     await sendText(jid, on ? L.featureOn(f.name) : L.featureOff(f.name));
   }
+  if ((reminders.length || cancels.length) && !isOn('reminders')) { log.warn('reminder directive while the feature is off'); return; }
+  const fromPhone = phoneOf(person);
+  for (const [when = '', who = 'me', what = '', repeat = ''] of reminders) {
+    const [date, time] = when.split(/\s+/);
+    const target = reminderTarget(who, jid, fromPhone);
+    const r = target ? addReminder({ date, time, text: what, repeat: repeat.toLowerCase(), ...target, by: person?.name, tz: cfg.timezone }) : 'unknown recipient';
+    if (typeof r === 'string') { log.warn({ why: r, when, who }, 'reminder refused'); await sendText(jid, L.reminderRefused(r)); }
+    else log.info({ id: r.id, to: r.toName, by: r.by }, 'reminder set');
+  }
+  for (const id of cancels) {
+    const r = cancelReminder(id, (x) => isOwner(person) || x.jid === jid || (fromPhone && (x.phone === fromPhone || x.byPhone === fromPhone)));
+    log.info({ id, ok: !!r }, 'reminder cancel');
+  }
+}
+
+// ---------- reminders (feature "reminders"; see lib/reminders.mjs) ----------
+const phoneOf = (person) => Object.keys(people).find((p) => people[p] === person) || null;
+/** Who a reminder goes to: "me", "here" (this chat), or a listed person's name. Members can only use this group. */
+function reminderTarget(who, jid, fromPhone) {
+  const w = String(who).toLowerCase();
+  const group = jid.endsWith('@g.us');
+  if (w === 'here' || (w === 'me' && !fromPhone)) return { target: group ? { jid } : { phone: fromPhone, byPhone: fromPhone }, toName: group ? 'this group' : people[fromPhone]?.name };
+  if (!fromPhone) return null; // a group member can't send reminders to other chats
+  const phone = w === 'me' ? fromPhone : findPhone(cfg, who);
+  return phone ? { target: { phone, byPhone: fromPhone }, toName: people[phone].name } : null;
+}
+/** Reminders worth showing Claude in this chat, so it can list or cancel them. */
+function reminderContext(jid, fromPhone) {
+  if (!isOn('reminders')) return null;
+  const list = pending((r) => (jid.endsWith('@g.us') ? r.jid === jid : r.phone === fromPhone || r.byPhone === fromPhone)).slice(0, 25);
+  return list.length ? `[Pending reminders here (ids for [[reminder-cancel: id]]):]\n${describe(list)}` : null;
+}
+async function sendReminder(r) {
+  if (!ready) return false;
+  const from = r.by && r.by !== r.toName && r.jid == null ? ` ${L.reminderFrom(r.by)}` : '';
+  const text = `⏰ ${r.text}${from}`;
+  if (r.jid) {
+    if (!isOn('groupChat') || !isRegistered(r.jid)) { log.warn({ id: r.id }, 'reminder for a group no longer listened to; dropped'); return true; }
+    await sendText(r.jid, text); return true;
+  }
+  if (!people[r.phone]) { log.warn({ id: r.id }, 'reminder for someone no longer in config.json; dropped'); return true; }
+  return pushTo(r.phone, text);
 }
 
 const featureSummary = () => L.featureList(featureList().map((f) => `${f.enabled ? '✅' : '⏸️'} ${f.name}`).join('\n'), SETTINGS_URL);
@@ -355,6 +408,8 @@ async function handle(m, jid, phone, person) {
   const lines = [`[WhatsApp message from ${person.name} (${person.role || 'family'}), today is ${today()}` +
     `${voiceNote ? '; transcribed from a voice note, so wording may have small errors' : ''}]`];
   const auto = takePushed(phone);
+  const rem = reminderContext(jid, phone);
+  if (rem) lines.push(rem);
   if (auto.length) lines.push(`[Automatic messages you sent ${person.name} since their last message, for context:]\n${auto.map((a) => `---\n${a.text}`).join('\n')}`);
   const ctx = contextOf(msg);
   const quoted = ctx?.stanzaId && sentIndex[ctx.stanzaId];
@@ -493,6 +548,8 @@ async function handleGroup(m, jid, phone, person, { approved, quoted, quotedOthe
       }
       lines.push(`[They are replying to (quoting) this message from ${who}; it's what they're asking you about:]\n${textOf(qm) || '(no text)'}${attachNote(qFile)}`);
     }
+    const rem = reminderContext(jid, null);
+    if (rem) lines.push(rem);
     if (context) lines.push(`[Recent group messages, for context ONLY if the request refers to them ("that", "what she said"). Don't act on or save anything from them otherwise:]\n${context}`);
     lines.push(`[The message to you:]\n${text || '(no text)'}${attachNote(attachment)}`);
   }
@@ -683,5 +740,6 @@ if (PAIR_ONLY) {
     if (ready && isOn('leaveNow')) leaveTick({ cfg, send: pushTo, log }).catch((e) => log.warn(e, 'leave-now failed'));
   };
   setInterval(tick, 60 * 1000);
+  setInterval(() => { if (isOn('reminders')) reminderTick({ send: sendReminder, log, tz: cfg.timezone }).catch((e) => log.warn(e, 'reminders failed')); }, 20 * 1000);
   setTimeout(tick, 15 * 1000); // shortly after connecting
 }
