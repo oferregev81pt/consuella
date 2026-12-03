@@ -35,7 +35,7 @@ import { writeQrPage, openQrPage, QR_PAGE } from './lib/qr.mjs';
 import { keepAwake } from './lib/platform.mjs';
 import { t } from './lib/i18n.mjs';
 import { runSweep, sentMarker } from './sweep.mjs';
-import { emailScan, weekAhead, todayEvents, schoolBrief } from './lib/jobs.mjs';
+import { emailScan, weekAhead, todayEvents, schoolBrief, schoolPeople } from './lib/jobs.mjs';
 import { leaveTick } from './lib/leave.mjs';
 import { markHomework } from './lib/mashov.mjs';
 import { addReminder, cancelReminder, pending, describe, reminderTick } from './lib/reminders.mjs';
@@ -101,8 +101,8 @@ const today = () => {
 };
 
 /** Ask Claude, resuming the conversation stored under `key`. Returns the reply text. */
-async function askClaude(key, prompt, { member = false } = {}) {
-  const { code, out, err } = await runClaude(cfg, prompt, { resume: key && sessions[key], member });
+async function askClaude(key, prompt, { member = false, school = false } = {}) {
+  const { code, out, err } = await runClaude(cfg, prompt, { resume: key && sessions[key], member, school });
   try {
     const j = JSON.parse(out);
     if (key && j.session_id) { sessions[key] = j.session_id; saveSessions(); }
@@ -427,7 +427,7 @@ async function handle(m, jid, phone, person) {
     if (quoted) lines.push(`[They are replying to this message of yours:]\n${quoted.text}`);
     lines.push(`${text || '(no text)'}${attachNote(attachment)}`);
   }
-  const reply = await askClaude(phone, lines.join('\n'));
+  const reply = await askClaude(phone, lines.join('\n'), { school: isOn('schoolBrief') && schoolPeople(cfg).includes(phone) });
   await sock.sendPresenceUpdate('paused', jid).catch(() => {});
   if (isNothing(reply)) return;
   await sendReply(jid, reply, person);
