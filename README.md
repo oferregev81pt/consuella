@@ -115,6 +115,10 @@ The basics are always on. Everything else is a switch, off until you turn it on.
 | Vouchers | Logs store vouchers from photos, with the photo, and sends them back when you ask at the checkout | | off |
 | School | Kids' exams and homework: logged and added to the shared calendar; suggested from class messages in the group | Kids listed in `instructions.md` | off |
 | Deliveries | Packages, pickup points and codes, from forwarded courier messages (and email, if Email scan is on) | | off |
+| Reminders | "Remind me tomorrow at 9 to call the dentist": a WhatsApp message at that time, once or repeating | | on |
+| School brief (Mashov) | Schools in Israel: each school morning, the kids' timetable, recent homework (mark it as read by replying) and new teacher messages | A Mashov parent login | off |
+
+**Setting up the school brief:** in the `lib` folder run `node mashov.mjs --init`, fill in the file it names (it stays on your computer, outside this folder), then run `node mashov.mjs --check` to get the kids' ids and work out which weekday is "day 1". New grades and behaviour notes are off unless you set them to 1 in that file. Mashov's API is unofficial: use it only with your own account. Based on [mashov-parent-brief](https://github.com/ofershap/mashov-parent-brief) by Ofer Shapira (MIT).
 
 **Three ways to switch them,** all taking effect within a minute, no restart:
 - **The settings page** at http://127.0.0.1:8787/, opened on the assistant's computer.

@@ -35,8 +35,9 @@ import { writeQrPage, openQrPage, QR_PAGE } from './lib/qr.mjs';
 import { keepAwake } from './lib/platform.mjs';
 import { t } from './lib/i18n.mjs';
 import { runSweep, sentMarker } from './sweep.mjs';
-import { emailScan, weekAhead, todayEvents } from './lib/jobs.mjs';
+import { emailScan, weekAhead, todayEvents, schoolBrief } from './lib/jobs.mjs';
 import { leaveTick } from './lib/leave.mjs';
+import { markHomework } from './lib/mashov.mjs';
 import { addReminder, cancelReminder, pending, describe, reminderTick } from './lib/reminders.mjs';
 
 const cfg = loadConfig();
@@ -178,6 +179,7 @@ async function pushTo(phone, text) {
 //   [[feature: <key> on|off]]                  switch a feature (only when an owner asked)
 //   [[reminder: <date> <HH:MM> | <who> | <text> | <repeat>]]   set a reminder (feature "reminders")
 //   [[reminder-cancel: <id>]]                  cancel one
+//   [[school-read: <date> | all or 1,3]]       hide homework from the school brief (school-unread: undo)
 const inInbox = (p) => {
   const f = path.resolve(ASSISTANT_DIR, String(p).trim());
   return f.startsWith(INBOX_DIR + path.sep) && /\.(jpe?g|png|webp)$/i.test(f) && fs.existsSync(f) ? f : null;
@@ -198,14 +200,21 @@ async function sendReply(jid, reply, person, opts = {}) {
   const switches = [];
   const reminders = [];
   const cancels = [];
+  let markFailed = false;
   const text = String(reply)
     .replace(/\[\[reminder:\s*([^\]]+?)\s*\]\]/gi, (_, body) => { reminders.push(body.split('|').map((x) => x.trim())); return ''; })
     .replace(/\[\[reminder-cancel:\s*#?(\d+)\s*\]\]/gi, (_, id) => { cancels.push(id); return ''; })
     .replace(/\[\[notion-photo:\s*([^|\]]+?)\s*\|\s*([^\]]+?)\s*\]\]/g, (_, page, p) => { if (isOn('vouchers')) notionPhoto(page, p); return ''; })
+    .replace(/\[\[school-(un)?read:\s*(\d{4}-\d{2}-\d{2})\s*\|\s*(all|[\d,\s]+?)\s*\]\]/gi, (_, un, date, which) => {
+      // Private chats only: the kids may be in the group.
+      if (!isOn('schoolBrief') || jid.endsWith('@g.us') || !markHomework(date, which, !un)) markFailed = true;
+      return '';
+    })
     .replace(/\[\[photo:\s*([^\]]+?)\s*\]\]/g, (_, p) => { photos.push(p); return ''; })
     .replace(/\[\[feature:\s*(\w+)\s+(on|off)\s*\]\]/gi, (_, key, v) => { switches.push([key, v.toLowerCase() === 'on']); return ''; })
     .replace(/\n{3,}/g, '\n\n').trim();
   if (text) await sendText(jid, text, opts);
+  if (markFailed) await sendText(jid, L.schoolMarkFailed);
   for (const p of photos) {
     const file = inInbox(p);
     if (!file) { log.warn({ p }, 'refused or missing photo'); await sendText(jid, L.photoMissing); continue; }
@@ -640,6 +649,7 @@ const JOBS = [
   { id: 'events', feature: 'leaveNow', at: ['06:45', '12:00'], window: 300, run: todayEvents },
   { id: 'email', feature: 'emailScan', at: cfg.emailScanTimes, window: 240, run: emailScan },
   { id: 'week', feature: 'weekAhead', at: [cfg.weekAheadTime], days: [cfg.weekAheadDay], window: 180, run: weekAhead },
+  { id: 'mashov', feature: 'schoolBrief', at: [cfg.schoolBriefTime], days: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri'], window: 180, run: schoolBrief },
 ];
 const jobRunning = {};
 const jobTries = {};

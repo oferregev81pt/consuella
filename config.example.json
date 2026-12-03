@@ -42,11 +42,15 @@
     "groupMembers": false,
     "vouchers": false,
     "school": false,
-    "deliveries": false
+    "deliveries": false,
+    "reminders": true,
+    "schoolBrief": false
   },
   "aliases": [],
   "weekAheadDay": "Sun",
   "weekAheadTime": "18:00",
+  "schoolBriefTime": "07:00",
+  "schoolBriefTo": [],
   "emailScanTimes": [
     "09:00",
     "14:00",
