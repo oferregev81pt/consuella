@@ -15,7 +15,7 @@ What it can do:
 - **Voice notes.** Transcribed on your computer with Whisper. Nothing is sent to a speech API.
 - **Calendar and email (optional).** "What's on Thursday?" "Did the plumber reply?" It reads Gmail and can create drafts, but can't send.
 - **A morning brief** for each person, filtered to what's theirs. Catches up if the computer was asleep.
-- **More features you can switch on:** a family group chat, an email scan for bills and deliveries, a week-ahead message, leave-now pings, vouchers, school and packages. See [Features](#features).
+- **More features you can switch on:** a family group chat, an email scan for bills and deliveries, a week-ahead message, leave-now pings, vouchers, school, packages and a morning school brief from Mashov (Israel). See [Features](#features).
 
 ## Before you start: three things to know
 
@@ -101,7 +101,7 @@ Both files are in `.gitignore`, so your phone numbers and IDs never get committe
 
 ## Features
 
-The basics are always on. Everything else is a switch, off until you turn it on.
+The basics are always on. Everything else is a switch. The Default column shows which ones start on.
 
 | Feature | What it does | Needs | Default |
 |---|---|---|---|
@@ -118,7 +118,7 @@ The basics are always on. Everything else is a switch, off until you turn it on.
 | Reminders | "Remind me tomorrow at 9 to call the dentist": a WhatsApp message at that time, once or repeating | | on |
 | School brief (Mashov) | Schools in Israel: each school morning, the kids' timetable, recent homework (mark it as read by replying) and new teacher messages | A Mashov parent login | off |
 
-**Setting up the school brief:** in the `lib` folder run `node mashov.mjs --init`, fill in the file it names (it stays on your computer, outside this folder), then run `node mashov.mjs --check` to get the kids' ids and work out which weekday is "day 1". New grades and behaviour notes are off unless you set them to 1 in that file. Mashov's API is unofficial: use it only with your own account. Based on [mashov-parent-brief](https://github.com/ofershap/mashov-parent-brief) by Ofer Shapira (MIT).
+**Setting up the school brief:** in the `lib` folder run `node mashov.mjs --init`, fill in the file it names (it stays on your computer, outside this folder), then run `node mashov.mjs --check` to get the kids' ids and work out which weekday is "day 1". New grades and behaviour notes are off unless you set them to 1 in that file. Then turn the feature on. The brief is in Hebrew and goes out Sunday to Friday at `schoolBriefTime` (default 07:00) to the people in `schoolBriefTo` (default: the owners). Both are in `config.json`; restart the assistant after changing them. Mashov's API is unofficial: use it only with your own account. Based on [mashov-parent-brief](https://github.com/ofershap/mashov-parent-brief) by Ofer Shapira (MIT).
 
 **Three ways to switch them,** all taking effect within a minute, no restart:
 - **The settings page** at http://127.0.0.1:8787/, opened on the assistant's computer.

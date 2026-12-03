@@ -42,7 +42,7 @@ Ask once, in one short message, as a simple list they can answer in a few lines:
 - Their town, and what time the morning brief should arrive (default 07:40).
 - Morning brief in English or Hebrew.
 - Whether to use Google Calendar and Gmail.
-- Which extras to turn on (all start off): week ahead, email scan, leave-now pings, a family group chat (and whether other group members may use it), vouchers, school, deliveries. One line each, so they can just list the ones they want. If school: each kid's name and class.
+- Which extras to turn on (these start off; reminders are already on): week ahead, email scan, leave-now pings, a family group chat (and whether other group members may use it), vouchers, school, deliveries, and, for schools in Israel that use Mashov, a morning school brief. One line each, so they can just list the ones they want. If school: each kid's name and class.
 - Anything the assistant should refuse to handle (for example work), and food notes for meal planning (diet, allergies).
 
 Also ask whether they already have a spare WhatsApp number on a phone they can hold. They need it in step 6. If not, explain in two lines: an old phone with a cheap SIM or eSIM. Never their main number, because WhatsApp can ban numbers used this way.
@@ -77,7 +77,17 @@ Then run `node install.mjs` again. It runs by itself and installs the packages. 
 - If it stops with an error, read the message, fix the cause and run it again. It's safe to re-run.
 - If the QR page didn't open, ask them to open `state/link-whatsapp.html` in the consuella folder.
 
-## 7. Finish
+## 7. School brief (only if they chose it)
+
+The Mashov login goes into a file only they open. Never ask for it in the chat, and never read or print that file.
+1. In the `lib` folder run `node mashov.mjs --init`. It creates `mashov.env` and prints its path. Open the file for them in a text editor.
+2. Find each school's code with `node mashov.mjs --schools "part of the name"` (the name in Hebrew) and tell them the code.
+3. Ask them to fill in the username (ID number), password and school code, plus the `_2` lines for a second school, and save.
+4. Run `node mashov.mjs --check`. It logs in and shows the kids line and the timetable by day number. If the login is rejected, don't run it again until they've corrected the file, because repeated attempts could lock the account.
+5. Ask them to compare the timetable with the Mashov site, then add `MASHOV_KIDS` and `MASHOV_DAY1_IS` to the file. Grades and behaviour notes stay off unless they set those lines to 1.
+6. In `config.json` set `features.schoolBrief` to true. If they want a different time or different people, set `schoolBriefTime` and `schoolBriefTo`, then run `node install.mjs --restart`.
+
+## 8. Finish
 
 Tell them, in a few lines:
 - It's running in the background and starts again by itself after a restart.
